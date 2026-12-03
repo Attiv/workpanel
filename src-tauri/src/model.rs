@@ -109,10 +109,37 @@ impl Default for Settings {
 
 #[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
+pub struct Todo {
+    pub id: i64,
+    pub title: String,
+    pub note: String,
+    pub status: String,
+    pub due_date: Option<String>,
+    pub sort: i64,
+    pub done_at: Option<String>,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TodoInput {
+    pub id: Option<i64>,
+    pub title: String,
+    #[serde(default)]
+    pub note: String,
+    #[serde(default)]
+    pub status: String,
+    pub due_date: Option<String>,
+}
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
 pub struct Stats {
     pub today_minutes: i64,
     pub week_minutes: i64,
     pub open_tasks: i64,
+    pub open_todos: i64,
     pub today_entries: i64,
     pub today_tasks: i64,
 }
@@ -131,6 +158,7 @@ pub struct Snapshot {
     pub date: String,
     pub projects: Vec<Project>,
     pub tasks: Vec<Task>,
+    pub todos: Vec<Todo>,
     pub entries: Vec<Entry>,
     pub timer: Option<TimerState>,
     pub settings: Settings,

@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, watch } from "vue";
 import Sidebar from "./components/Sidebar.vue";
 import BoardView from "./components/BoardView.vue";
+import TodosView from "./components/TodosView.vue";
 import ProjectsView from "./components/ProjectsView.vue";
 import TasksView from "./components/TasksView.vue";
 import ReportView from "./components/ReportView.vue";
@@ -29,6 +30,7 @@ import { applyZoom, zoomIn, zoomOut, zoomReset } from "./zoom";
 
 const views = {
   today: BoardView,
+  todos: TodosView,
   projects: ProjectsView,
   tasks: TasksView,
   report: ReportView,
@@ -166,7 +168,7 @@ onBeforeUnmount(() => {
       </div>
     </Transition>
 
-    <div class="toasts">
+    <div class="toasts" aria-live="polite" aria-atomic="false">
       <TransitionGroup name="toast">
         <div v-for="item in state.toasts" :key="item.id" class="toast" :class="item.kind">
           {{ item.text }}

@@ -10,6 +10,7 @@ const nav = computed(() => {
   const s = state.snap;
   return [
     { key: "today", label: t("nav.today"), icon: "board", badge: s?.stats.todayTasks || 0 },
+    { key: "todos", label: t("nav.todos"), icon: "todos", badge: s?.stats.openTodos || 0 },
     { key: "projects", label: t("nav.projects"), icon: "folder", badge: s?.projects.length || 0 },
     { key: "tasks", label: t("nav.tasks"), icon: "list", badge: s?.stats.openTasks || 0 },
     { key: "report", label: t("nav.report"), icon: "doc", badge: 0 },

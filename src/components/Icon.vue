@@ -24,7 +24,11 @@ const paths: Record<string, string> = {
   search: "M11 4.2a6.8 6.8 0 1 0 0 13.6 6.8 6.8 0 0 0 0-13.6zM16.2 16.2 21 21",
   timer: "M12 8.2V13l3.2 1.9M12 3.8a8.2 8.2 0 1 0 0 16.4 8.2 8.2 0 0 0 0-16.4z",
   arrow: "M5 12h13M13 7l5 5-5 5",
+  arrowLeft: "M19 12H6M11 7l-5 5 5 5",
   image: "M4.5 5.5h15v13h-15zM4.5 16l4.6-4.6 3.4 3.4 2.4-2.4 4.6 4.6M15.6 9.3h.01",
+  todos: "M3.5 5h4.2v14H3.5zM9.9 5h4.2v9.5H9.9zM16.3 5h4.2v12H16.3z",
+  note: "M5 6.5h14M5 12h14M5 17.5h9",
+  undo: "M9 14 4.5 9.5 9 5M4.5 9.5h9.5a5.5 5.5 0 1 1 0 11H12",
 };
 
 const filled = new Set(["play", "stop"]);

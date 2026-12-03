@@ -398,3 +398,132 @@ fn decode_data_url_rejects_non_images() {
     assert!(crate::api::decode_data_url("data:image/png,raw").is_err());
     assert!(crate::api::decode_data_url("data:image/png;base64,").is_err());
 }
+
+#[test]
+fn todos_crud_reorder_clear_and_isolation() {
+    use crate::model::TodoInput;
+
+    let (conn, path) = tmp_db("todos");
+
+    // 1. Create without due_date, with multiline note
+    let id1 = db::save_todo(
+        &conn,
+        &TodoInput {
+            id: None,
+            title: "整理桌面线材".into(),
+            note: "Type-C 与雷雳线分开收纳".into(),
+            status: "todo".into(),
+            due_date: None,
+        },
+    )
+    .unwrap();
+
+    // 2. Create with optional due_date in doing column
+    let id2 = db::save_todo(
+        &conn,
+        &TodoInput {
+            id: None,
+            title: "确认演示账号".into(),
+            note: "1. 测试账号\n2. 示例数据".into(),
+            status: "doing".into(),
+            due_date: Some("2026-12-05".into()),
+        },
+    )
+    .unwrap();
+
+    // 3. Create another todo so we can test ordering (newer lands on top)
+    let id3 = db::save_todo(
+        &conn,
+        &TodoInput {
+            id: None,
+            title: "预约复诊".into(),
+            note: String::new(),
+            status: "todo".into(),
+            due_date: Some("2026-12-01".into()),
+        },
+    )
+    .unwrap();
+
+    let list = db::load_todos(&conn).unwrap();
+    let todo_col: Vec<i64> = list.iter().filter(|x| x.status == "todo").map(|x| x.id).collect();
+    assert_eq!(todo_col, vec![id3, id1]);
+
+    // 4. Update note and explicitly clear optional due_date to None
+    db::save_todo(
+        &conn,
+        &TodoInput {
+            id: Some(id2),
+            title: "确认演示账号（已改）".into(),
+            note: "已确认只读权限".into(),
+            status: "doing".into(),
+            due_date: None,
+        },
+    )
+    .unwrap();
+    let updated = db::load_todos(&conn).unwrap().into_iter().find(|x| x.id == id2).unwrap();
+    assert_eq!(updated.due_date, None);
+    assert_eq!(updated.note, "已确认只读权限");
+
+    // 5. Reorder within column & move to done
+    db::reorder_todos(&conn, "todo", &[id1, id3]).unwrap();
+    let reordered: Vec<i64> = db::load_todos(&conn)
+        .unwrap()
+        .into_iter()
+        .filter(|x| x.status == "todo")
+        .map(|x| x.id)
+        .collect();
+    assert_eq!(reordered, vec![id1, id3]);
+
+    db::reorder_todos(&conn, "done", &[id2]).unwrap();
+    let done_item = db::load_todos(&conn).unwrap().into_iter().find(|x| x.id == id2).unwrap();
+    assert_eq!(done_item.status, "done");
+    assert!(done_item.done_at.is_some());
+
+    // 6. Verify complete isolation from tasks, entries, and reports
+    let snap = db::build_snapshot(&conn, "2026-12-03").unwrap();
+    assert_eq!(snap.tasks.len(), 0);
+    assert_eq!(snap.entries.len(), 0);
+    assert_eq!(snap.stats.open_tasks, 0);
+    assert_eq!(snap.stats.open_todos, 2);
+    assert_eq!(snap.todos.len(), 3);
+    let rep = report::build(&conn, "2026-12-03", "2026-12-03", "zh").unwrap();
+    assert_eq!(rep.total_minutes, 0);
+    assert!(rep.groups.is_empty());
+
+    // 7. Clear done & delete single todo
+    let cleared = db::clear_done_todos(&conn).unwrap();
+    assert_eq!(cleared, 1);
+    db::delete_todo(&conn, id3).unwrap();
+    let remaining = db::load_todos(&conn).unwrap();
+    assert_eq!(remaining.len(), 1);
+    assert_eq!(remaining[0].id, id1);
+
+    // 8. Reject blank title or invalid date
+    assert!(db::save_todo(
+        &conn,
+        &TodoInput {
+            id: None,
+            title: "   ".into(),
+            note: String::new(),
+            status: "todo".into(),
+            due_date: None,
+        },
+    )
+    .is_err());
+    assert!(db::save_todo(
+        &conn,
+        &TodoInput {
+            id: None,
+            title: "ok".into(),
+            note: String::new(),
+            status: "todo".into(),
+            due_date: Some("bad-date".into()),
+        },
+    )
+    .is_err());
+
+    drop(conn);
+    for suffix in ["", "-wal", "-shm"] {
+        let _ = std::fs::remove_file(format!("{}{}", path.display(), suffix));
+    }
+}

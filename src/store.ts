@@ -8,13 +8,16 @@ import type {
   ProjectInput,
   Settings,
   Snapshot,
+  Status,
   Task,
   TaskInput,
+  Todo,
+  TodoInput,
 } from "./types";
 import { shiftISO, todayISO } from "./utils";
 import { t } from "./i18n";
 
-export type View = "today" | "projects" | "tasks" | "report" | "settings";
+export type View = "today" | "todos" | "projects" | "tasks" | "report" | "settings";
 export type Column = "backlog" | "today" | "doing" | "done";
 
 export type Modal =
@@ -181,6 +184,72 @@ export async function deleteTaskFlow(id: number) {
     await api.deleteTask(id);
     await refresh();
     toast(t("toast.taskDeleted"));
+  } catch (e) {
+    toast(String(e), "err");
+  }
+}
+
+export async function saveTodoFlow(input: TodoInput, silent = false) {
+  try {
+    const id = await api.saveTodo(input);
+    await refresh();
+    if (!silent) toast(t(input.id ? "toast.todoUpdated" : "toast.todoAdded"));
+    return id;
+  } catch (e) {
+    toast(String(e), "err");
+    return null;
+  }
+}
+
+export async function reorderTodosFlow(status: Status, orderedIds: number[]) {
+  const prevTodos = state.snap?.todos ? state.snap.todos.map((item) => ({ ...item })) : null;
+  const prevOpen = state.snap?.stats.openTodos ?? 0;
+
+  if (state.snap) {
+    const orderMap = new Map(orderedIds.map((id, idx) => [id, idx * 10]));
+    const rank: Record<Status, number> = { todo: 0, doing: 1, done: 2 };
+    const next: Todo[] = state.snap.todos.map((item) => {
+      const sort = orderMap.get(item.id);
+      if (sort === undefined) return item;
+      return {
+        ...item,
+        status,
+        sort,
+        doneAt: status === "done" ? item.doneAt || new Date().toISOString() : null,
+      };
+    });
+    next.sort((a, b) => rank[a.status] - rank[b.status] || a.sort - b.sort || b.id - a.id);
+    state.snap.todos = next;
+    state.snap.stats.openTodos = next.filter((x) => x.status !== "done").length;
+  }
+
+  try {
+    await api.reorderTodos(status, orderedIds);
+    await refresh();
+  } catch (e) {
+    if (state.snap && prevTodos) {
+      state.snap.todos = prevTodos;
+      state.snap.stats.openTodos = prevOpen;
+    }
+    toast(String(e), "err");
+  }
+}
+
+export async function deleteTodoFlow(id: number) {
+  try {
+    await api.deleteTodo(id);
+    await refresh();
+    toast(t("toast.todoDeleted"));
+  } catch (e) {
+    toast(String(e), "err");
+  }
+}
+
+export async function clearDoneTodosFlow() {
+  try {
+    const deleted = await api.clearDoneTodos();
+    await refresh();
+    toast(t("toast.todosCleared", { n: deleted }));
   } catch (e) {
     toast(String(e), "err");
   }

@@ -89,6 +89,20 @@ CREATE TABLE IF NOT EXISTS attachments (
 );
 
 CREATE INDEX IF NOT EXISTS idx_attachments_owner ON attachments(owner_type, owner_id);
+
+CREATE TABLE IF NOT EXISTS todos (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    title      TEXT    NOT NULL,
+    note       TEXT    NOT NULL DEFAULT '',
+    status     TEXT    NOT NULL DEFAULT 'todo',
+    due_date   TEXT,
+    sort       INTEGER NOT NULL DEFAULT 0,
+    done_at    TEXT,
+    created_at TEXT    NOT NULL,
+    updated_at TEXT    NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_todos_status ON todos(status, sort, id);
 "#,
     )
 }
@@ -196,6 +210,157 @@ ORDER BY CASE t.status WHEN 'doing' THEN 0 WHEN 'todo' THEN 1 WHEN 'done' THEN 2
         })
     })?;
     rows.collect()
+}
+
+pub fn load_todos(conn: &Connection) -> rusqlite::Result<Vec<Todo>> {
+    let mut stmt = conn.prepare(
+        r#"
+SELECT id, title, note, status, due_date, sort, done_at, created_at, updated_at
+FROM todos
+ORDER BY CASE status WHEN 'todo' THEN 0 WHEN 'doing' THEN 1 ELSE 2 END,
+         sort ASC, id DESC
+"#,
+    )?;
+    let rows = stmt.query_map([], |r| {
+        Ok(Todo {
+            id: r.get(0)?,
+            title: r.get(1)?,
+            note: r.get(2)?,
+            status: r.get(3)?,
+            due_date: r.get(4)?,
+            sort: r.get(5)?,
+            done_at: r.get(6)?,
+            created_at: r.get(7)?,
+            updated_at: r.get(8)?,
+        })
+    })?;
+    rows.collect()
+}
+
+pub fn normalize_todo_status(raw: &str) -> Result<&'static str, String> {
+    match raw.trim() {
+        "" | "todo" => Ok("todo"),
+        "doing" => Ok("doing"),
+        "done" => Ok("done"),
+        other => Err(format!("invalid todo status: {}", other)),
+    }
+}
+
+pub fn normalize_optional_date(raw: Option<&str>) -> Result<Option<String>, String> {
+    let Some(s) = raw else { return Ok(None) };
+    let trimmed = s.trim();
+    if trimmed.is_empty() {
+        return Ok(None);
+    }
+    NaiveDate::parse_from_str(trimmed, "%Y-%m-%d")
+        .map(|d| Some(d.format("%Y-%m-%d").to_string()))
+        .map_err(|_| "invalid date format, expected YYYY-MM-DD".to_string())
+}
+
+pub fn save_todo(conn: &Connection, todo: &TodoInput) -> Result<i64, String> {
+    let title = todo.title.trim();
+    if title.is_empty() {
+        return Err("todo title cannot be empty".into());
+    }
+    let note = todo.note.trim();
+    let status = normalize_todo_status(&todo.status)?;
+    let due_date = normalize_optional_date(todo.due_date.as_deref())?;
+    let now = now_str();
+
+    match todo.id {
+        Some(id) => {
+            let prev: Option<(String, Option<String>, i64)> = conn
+                .query_row(
+                    "SELECT status, done_at, sort FROM todos WHERE id = ?1",
+                    params![id],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                )
+                .optional()
+                .map_err(|e| e.to_string())?;
+            let Some((prev_status, prev_done_at, prev_sort)) = prev else {
+                return Err("todo not found".into());
+            };
+            let sort = if status != prev_status {
+                let min_sort: i64 = conn
+                    .query_row(
+                        "SELECT COALESCE(MIN(sort), 0) FROM todos WHERE status = ?1 AND id != ?2",
+                        params![status, id],
+                        |r| r.get(0),
+                    )
+                    .map_err(|e| e.to_string())?;
+                min_sort - 10
+            } else {
+                prev_sort
+            };
+            let done_at = if status == "done" {
+                Some(prev_done_at.unwrap_or_else(|| now.clone()))
+            } else {
+                None
+            };
+            conn.execute(
+                "UPDATE todos
+                 SET title = ?1, note = ?2, status = ?3, due_date = ?4, sort = ?5, done_at = ?6, updated_at = ?7
+                 WHERE id = ?8",
+                params![title, note, status, due_date, sort, done_at, now, id],
+            )
+            .map_err(|e| e.to_string())?;
+            Ok(id)
+        }
+        None => {
+            let min_sort: i64 = conn
+                .query_row(
+                    "SELECT COALESCE(MIN(sort), 0) FROM todos WHERE status = ?1",
+                    params![status],
+                    |r| r.get(0),
+                )
+                .map_err(|e| e.to_string())?;
+            let done_at = if status == "done" { Some(now.clone()) } else { None };
+            conn.execute(
+                "INSERT INTO todos(title, note, status, due_date, sort, done_at, created_at, updated_at)
+                 VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7)",
+                params![title, note, status, due_date, min_sort - 10, done_at, now],
+            )
+            .map_err(|e| e.to_string())?;
+            Ok(conn.last_insert_rowid())
+        }
+    }
+}
+
+pub fn reorder_todos(conn: &Connection, status: &str, ordered_ids: &[i64]) -> Result<(), String> {
+    let status = normalize_todo_status(status)?;
+    let now = now_str();
+    let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
+    for (idx, id) in ordered_ids.iter().enumerate() {
+        let prev_done: Option<Option<String>> = tx
+            .query_row("SELECT done_at FROM todos WHERE id = ?1", params![id], |r| r.get(0))
+            .optional()
+            .map_err(|e| e.to_string())?;
+        let Some(existing_done) = prev_done else {
+            continue;
+        };
+        let done_at = if status == "done" {
+            Some(existing_done.unwrap_or_else(|| now.clone()))
+        } else {
+            None
+        };
+        tx.execute(
+            "UPDATE todos SET status = ?1, sort = ?2, done_at = ?3, updated_at = ?4 WHERE id = ?5",
+            params![status, (idx as i64) * 10, done_at, now, id],
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    tx.commit().map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+pub fn delete_todo(conn: &Connection, id: i64) -> rusqlite::Result<()> {
+    conn.execute("DELETE FROM todos WHERE id = ?1", params![id])?;
+    Ok(())
+}
+
+pub fn clear_done_todos(conn: &Connection) -> rusqlite::Result<i64> {
+    let n = conn.execute("DELETE FROM todos WHERE status = 'done'", [])?;
+    Ok(n as i64)
 }
 
 pub fn load_entries(conn: &Connection, date: &str) -> rusqlite::Result<Vec<Entry>> {
@@ -354,6 +519,11 @@ pub fn load_stats(conn: &Connection, date: &str, week_start: &str) -> rusqlite::
         [],
         |r| r.get(0),
     )?;
+    let open_todos: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM todos WHERE status IN ('todo','doing')",
+        [],
+        |r| r.get(0),
+    )?;
     let today_tasks: i64 = conn.query_row(
         "SELECT COUNT(*) FROM tasks WHERE planned_date = ?1 AND status != 'done'",
         params![date],
@@ -363,6 +533,7 @@ pub fn load_stats(conn: &Connection, date: &str, week_start: &str) -> rusqlite::
         today_minutes,
         week_minutes,
         open_tasks,
+        open_todos,
         today_entries,
         today_tasks,
     })
@@ -396,6 +567,7 @@ pub fn build_snapshot(conn: &Connection, date: &str) -> rusqlite::Result<Snapsho
         date: date.to_string(),
         projects: load_projects(conn, date, &week_start)?,
         tasks: load_tasks(conn, date)?,
+        todos: load_todos(conn)?,
         entries: load_entries(conn, date)?,
         timer: load_timer(conn)?,
         settings: load_settings(conn)?,

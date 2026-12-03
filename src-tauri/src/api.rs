@@ -184,6 +184,34 @@ pub fn set_task_plan(
 }
 
 #[tauri::command]
+pub fn save_todo(state: State<'_, AppState>, todo: TodoInput) -> Result<i64, String> {
+    let conn = state.conn.lock().map_err(err)?;
+    db::save_todo(&conn, &todo)
+}
+
+#[tauri::command]
+pub fn reorder_todos(
+    state: State<'_, AppState>,
+    status: String,
+    ordered_ids: Vec<i64>,
+) -> Result<(), String> {
+    let conn = state.conn.lock().map_err(err)?;
+    db::reorder_todos(&conn, &status, &ordered_ids)
+}
+
+#[tauri::command]
+pub fn delete_todo(state: State<'_, AppState>, id: i64) -> Result<(), String> {
+    let conn = state.conn.lock().map_err(err)?;
+    db::delete_todo(&conn, id).map_err(err)
+}
+
+#[tauri::command]
+pub fn clear_done_todos(state: State<'_, AppState>) -> Result<i64, String> {
+    let conn = state.conn.lock().map_err(err)?;
+    db::clear_done_todos(&conn).map_err(err)
+}
+
+#[tauri::command]
 pub fn start_timer(
     state: State<'_, AppState>,
     task_id: Option<i64>,

@@ -84,10 +84,31 @@ export interface Settings {
   reportLang: "zh" | "en" | "both";
 }
 
+export interface Todo {
+  id: number;
+  title: string;
+  note: string;
+  status: Status;
+  dueDate: string | null;
+  sort: number;
+  doneAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface TodoInput {
+  id?: number;
+  title: string;
+  note: string;
+  status: Status;
+  dueDate: string | null;
+}
+
 export interface Stats {
   todayMinutes: number;
   weekMinutes: number;
   openTasks: number;
+  openTodos: number;
   todayEntries: number;
   todayTasks: number;
 }
@@ -102,6 +123,7 @@ export interface Snapshot {
   date: string;
   projects: Project[];
   tasks: Task[];
+  todos: Todo[];
   entries: Entry[];
   timer: TimerState | null;
   settings: Settings;

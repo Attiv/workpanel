@@ -10,6 +10,7 @@ import type {
   Snapshot,
   TaskInput,
   TimerState,
+  TodoInput,
 } from "./types";
 
 export const snapshot = (date: string) => invoke<Snapshot>("snapshot", { date });
@@ -38,6 +39,15 @@ export const setTaskStatus = (id: number, status: string) =>
 
 export const setTaskPlan = (id: number, plannedDate: string | null) =>
   invoke<void>("set_task_plan", { id, plannedDate });
+
+export const saveTodo = (todo: TodoInput) => invoke<number>("save_todo", { todo });
+
+export const reorderTodos = (status: string, orderedIds: number[]) =>
+  invoke<void>("reorder_todos", { status, orderedIds });
+
+export const deleteTodo = (id: number) => invoke<void>("delete_todo", { id });
+
+export const clearDoneTodos = () => invoke<number>("clear_done_todos");
 
 export const startTimer = (taskId: number | null, note = "") =>
   invoke<TimerState | null>("start_timer", { taskId, note });
