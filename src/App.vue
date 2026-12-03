@@ -162,7 +162,12 @@ onBeforeUnmount(() => {
           <span>{{ timer.taskTitle || timer.note || t("app.tracking") }}</span>
         </div>
         <span class="clock num">{{ fmtClock(elapsed) }}</span>
-        <button class="stop" :title="t('app.stopAndLog')" @click="stopTimerFlow()">
+        <button
+          class="stop"
+          :title="t('app.stopAndLog')"
+          :aria-label="t('app.stopAndLog')"
+          @click="stopTimerFlow()"
+        >
           <Icon name="stop" :size="10" />
         </button>
       </div>
@@ -200,15 +205,17 @@ onBeforeUnmount(() => {
 <style scoped>
 .app {
   display: grid;
-  grid-template-columns: 208px minmax(0, 1fr);
+  grid-template-columns: 196px minmax(0, 1fr);
   height: 100%;
   overflow: hidden;
+  background: var(--bg);
 }
 
 .main {
   min-width: 0;
   min-height: 0;
   overflow: hidden;
+  background: var(--bg);
 }
 
 .loading {
@@ -257,8 +264,8 @@ onBeforeUnmount(() => {
   padding: 7px 9px 7px 11px;
   border-radius: 10px;
   background: var(--surface);
-  border: 0.5px solid var(--line-strong);
-  box-shadow: 0 10px 26px rgba(16, 22, 32, 0.14);
+  border: 1px solid var(--line-strong);
+  box-shadow: var(--shadow-lift);
   max-width: 360px;
 }
 
@@ -309,18 +316,27 @@ onBeforeUnmount(() => {
 
 .stop:hover {
   background: var(--accent);
-  color: #fff;
+  color: var(--accent-fg);
 }
 
 .toasts {
   position: fixed;
-  left: 220px;
+  left: 208px;
   bottom: 18px;
   z-index: 100;
   display: flex;
   flex-direction: column;
   gap: 6px;
   pointer-events: none;
+}
+
+@media (max-width: 860px) {
+  .app {
+    grid-template-columns: 56px minmax(0, 1fr);
+  }
+  .toasts {
+    left: 68px;
+  }
 }
 
 .toast {

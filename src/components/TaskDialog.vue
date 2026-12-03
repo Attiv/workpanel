@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from "vue";
-import Icon from "./Icon.vue";
 import ImageAttach from "./ImageAttach.vue";
+import MarkdownField from "./MarkdownField.vue";
 import Modal from "./Modal.vue";
 import * as api from "../api";
 import { closeModal, deleteTaskFlow, saveTaskFlow, state, syncAttachments } from "../store";
@@ -110,7 +110,7 @@ async function remove() {
 </script>
 
 <template>
-  <Modal :title="isEdit ? t('dlg.taskEdit') : t('dlg.taskNew')" :width="470" @close="closeModal">
+  <Modal :title="isEdit ? t('dlg.taskEdit') : t('dlg.taskNew')" :width="510" @close="closeModal">
     <div class="dlg-body" @dragover.prevent @drop="onDrop">
       <label class="field">
         <span class="lab">{{ t("dlg.task") }}</span>
@@ -145,9 +145,9 @@ async function remove() {
         <span class="lab">{{ t("dlg.planned") }}</span>
         <div class="dates">
           <input v-model="planned" type="date" class="input" />
-          <button class="chip-btn" @click="setPlan(0)">{{ t("common.today") }}</button>
-          <button class="chip-btn" @click="setPlan(1)">{{ t("common.tomorrow") }}</button>
-          <button v-if="planned" class="chip-btn" @click="setPlan(null)">
+          <button type="button" class="chip-btn" @click="setPlan(0)">{{ t("common.today") }}</button>
+          <button type="button" class="chip-btn" @click="setPlan(1)">{{ t("common.tomorrow") }}</button>
+          <button v-if="planned" type="button" class="chip-btn" @click="setPlan(null)">
             {{ t("dlg.clear") }}
           </button>
         </div>
@@ -163,10 +163,17 @@ async function remove() {
         <input v-model="estimate" class="input" placeholder="1h30m" />
       </div>
 
-      <label class="field">
+      <div class="field align-top">
         <span class="lab">{{ t("dlg.note") }}</span>
-        <textarea v-model="note" class="input" rows="3" :placeholder="t('dlg.notePlaceholder')" />
-      </label>
+        <MarkdownField
+          v-model="note"
+          name="task-note"
+          :rows="4"
+          :placeholder="t('dlg.notePlaceholder')"
+          :aria-label="t('dlg.note')"
+          @submit="submit"
+        />
+      </div>
 
       <div class="attach-row">
         <ImageAttach ref="attachEl" v-model="images" />
@@ -176,12 +183,12 @@ async function remove() {
     </div>
 
     <template #footer>
-      <button v-if="isEdit" class="btn danger" @click="remove">
+      <button v-if="isEdit" type="button" class="btn danger" @click="remove">
         {{ confirmDelete ? t("common.deleteAgain") : t("common.delete") }}
       </button>
       <div style="flex: 1"></div>
-      <button class="btn" @click="closeModal">{{ t("common.cancel") }}</button>
-      <button class="btn primary" @click="submit">{{ t("common.save") }}</button>
+      <button type="button" class="btn" @click="closeModal">{{ t("common.cancel") }}</button>
+      <button type="button" class="btn primary" @click="submit">{{ t("common.save") }}</button>
     </template>
   </Modal>
 </template>
@@ -192,7 +199,7 @@ async function remove() {
   grid-template-columns: 58px 1fr;
   align-items: center;
   gap: 10px;
-  margin-bottom: 9px;
+  margin-bottom: 10px;
 }
 
 .lab {
@@ -201,12 +208,12 @@ async function remove() {
   align-self: center;
 }
 
-.field:has(textarea) {
+.field.align-top {
   align-items: start;
 }
 
-.field:has(textarea) .lab {
-  padding-top: 7px;
+.field.align-top .lab {
+  padding-top: 8px;
 }
 
 .dates {
@@ -221,14 +228,15 @@ async function remove() {
 }
 
 .chip-btn {
-  height: 26px;
-  padding: 0 8px;
+  height: 28px;
+  padding: 0 9px;
   border-radius: 6px;
-  border: 0.5px solid var(--line-strong);
+  border: 1px solid var(--line-strong);
   font-size: 11.5px;
   color: var(--text-2);
   background: var(--surface);
   white-space: nowrap;
+  transition: background-color 120ms ease, color 120ms ease;
 }
 
 .chip-btn:hover {

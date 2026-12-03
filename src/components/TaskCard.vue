@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import Icon from "./Icon.vue";
+import MarkdownView from "./MarkdownView.vue";
+import { state } from "../store";
 import type { Task } from "../types";
 import { dueLabel, fmtClock, fmtDur, isOverdue } from "../utils";
 import { t } from "../i18n";
@@ -20,8 +22,9 @@ defineEmits<{
   (e: "grab", ev: PointerEvent, task: Task, el: HTMLElement): void;
 }>();
 
-const overdue = computed(() => isOverdue(props.task.dueDate, new Date().toISOString().slice(0, 10)));
-const due = computed(() => dueLabel(props.task.dueDate, new Date().toISOString().slice(0, 10)));
+const overdue = computed(() => isOverdue(props.task.dueDate, state.today));
+const due = computed(() => dueLabel(props.task.dueDate, state.today));
+const noteText = computed(() => (props.task.note || "").trim());
 </script>
 
 <template>
@@ -42,6 +45,10 @@ const due = computed(() => dueLabel(props.task.dueDate, new Date().toISOString()
 
     <div class="card-title">{{ task.title }}</div>
 
+    <div v-if="noteText" class="card-note">
+      <MarkdownView :content="noteText" mode="compact" />
+    </div>
+
     <div class="card-meta">
       <span v-if="due && task.status !== 'done'" class="due" :class="{ late: overdue }">{{ due }}</span>
       <span v-if="running" class="num live">{{ fmtClock(elapsedMs || 0) }}</span>
@@ -50,13 +57,21 @@ const due = computed(() => dueLabel(props.task.dueDate, new Date().toISOString()
         {{ t("card.estimate", { d: fmtDur(task.estimateMin) }) }}
       </span>
       <div class="acts">
-        <button class="act" :title="t('card.log')" @click.stop="$emit('log', task)">
+        <button
+          type="button"
+          class="act"
+          :title="t('card.log')"
+          :aria-label="t('card.log')"
+          @click.stop="$emit('log', task)"
+        >
           <Icon name="timer" :size="10" />
         </button>
         <button
+          type="button"
           class="act play"
           :class="{ on: running }"
           :title="running ? t('card.stop') : t('card.start')"
+          :aria-label="running ? t('card.stop') : t('card.start')"
           @click.stop="$emit('play', task)"
         >
           <Icon :name="running ? 'stop' : 'play'" :size="9" />
@@ -70,12 +85,12 @@ const due = computed(() => dueLabel(props.task.dueDate, new Date().toISOString()
 .card {
   position: relative;
   background: var(--surface);
-  border: 0.5px solid var(--line);
-  border-radius: var(--r-sm);
-  padding: 7px 9px 6px;
-  margin-bottom: 5px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 9px 10px 8px;
+  margin-bottom: 6px;
   cursor: grab;
-  transition: border-color 0.14s ease, background-color 0.14s ease;
+  transition: border-color 140ms ease, background-color 140ms ease;
   touch-action: none;
 }
 
@@ -132,13 +147,12 @@ const due = computed(() => dueLabel(props.task.dueDate, new Date().toISOString()
   display: inline-flex;
   flex: none;
   align-items: center;
-  gap: 1px;
-  color: var(--text-2);
-  opacity: 0.75;
+  gap: 2px;
+  color: var(--text-3);
 }
 
 .card-title {
-  font-size: 12.5px;
+  font-size: 13px;
   line-height: 1.45;
   margin: 4px 0 6px;
   font-weight: 500;
@@ -154,20 +168,30 @@ const due = computed(() => dueLabel(props.task.dueDate, new Date().toISOString()
   color: var(--text-2);
 }
 
+.card-note {
+  margin: -2px 0 6px;
+  font-size: 11.5px;
+  color: var(--text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
 .card-meta {
   display: flex;
   align-items: center;
   gap: 6px;
   font-size: 11px;
   color: var(--text-3);
-  min-height: 17px;
+  min-height: 18px;
 }
 
 .due {
   background: var(--sunken);
   border-radius: 4px;
   padding: 0 5px;
-  line-height: 16px;
+  line-height: 17px;
 }
 
 .due.late {
@@ -177,12 +201,11 @@ const due = computed(() => dueLabel(props.task.dueDate, new Date().toISOString()
 
 .live {
   color: var(--accent);
-  font-weight: 500;
+  font-weight: 550;
 }
 
 .faint {
   color: var(--text-3);
-  opacity: 0.8;
 }
 
 .acts {
@@ -193,20 +216,25 @@ const due = computed(() => dueLabel(props.task.dueDate, new Date().toISOString()
 }
 
 .act {
-  width: 17px;
-  height: 17px;
+  width: 18px;
+  height: 18px;
   border-radius: 50%;
-  border: 0.5px solid var(--line-strong);
+  border: 1px solid var(--line-strong);
   display: grid;
   place-items: center;
   color: var(--text-3);
-  opacity: 0;
-  transition: opacity 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+  transition: opacity 120ms ease, color 120ms ease, border-color 120ms ease;
 }
 
-.card:hover .act,
-.card.running .act {
-  opacity: 1;
+@media (hover: hover) and (pointer: fine) {
+  .act {
+    opacity: 0;
+  }
+  .card:hover .act,
+  .card:focus-within .act,
+  .card.running .act {
+    opacity: 1;
+  }
 }
 
 .act:hover {
@@ -218,11 +246,5 @@ const due = computed(() => dueLabel(props.task.dueDate, new Date().toISOString()
   color: var(--accent);
   border-color: var(--accent);
   background: var(--accent-soft);
-}
-
-@media (hover: none) {
-  .act {
-    opacity: 1;
-  }
 }
 </style>

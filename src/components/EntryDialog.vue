@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import * as api from "../api";
 import Icon from "./Icon.vue";
 import ImageAttach from "./ImageAttach.vue";
+import MarkdownField from "./MarkdownField.vue";
 import Modal from "./Modal.vue";
 import {
   closeModal,
@@ -30,7 +31,7 @@ const attachEl = ref<InstanceType<typeof ImageAttach> | null>(null);
 const error = ref("");
 const busy = ref(false);
 const confirmDelete = ref(false);
-const noteEl = ref<HTMLTextAreaElement | null>(null);
+const noteFieldRef = ref<InstanceType<typeof MarkdownField> | null>(null);
 
 const projects = computed(() => state.snap?.projects ?? []);
 const tasks = computed(() =>
@@ -44,7 +45,8 @@ watch(projectId, () => {
 
 onMounted(async () => {
   window.addEventListener("paste", onPaste);
-  noteEl.value?.focus();
+  await nextTick();
+  noteFieldRef.value?.focus();
   if (props.entry) {
     try {
       const list = await api.listAttachments("entry", props.entry.id);
@@ -132,7 +134,7 @@ async function remove() {
 </script>
 
 <template>
-  <Modal :title="isEdit ? t('dlg.entryEdit') : t('dlg.entryNew')" :width="470" @close="closeModal">
+  <Modal :title="isEdit ? t('dlg.entryEdit') : t('dlg.entryNew')" :width="510" @close="closeModal">
     <div class="dlg-body" @dragover.prevent @drop="onDrop">
       <div class="field">
         <span class="lab">{{ t("dlg.project") }}</span>
@@ -155,8 +157,8 @@ async function remove() {
         <span class="lab">{{ t("dlg.date") }}</span>
         <div class="dates">
           <input v-model="day" type="date" class="input" />
-          <button class="chip-btn" @click="day = state.date">{{ t("common.today") }}</button>
-          <button class="chip-btn" @click="day = shiftISO(state.date, -1)">
+          <button type="button" class="chip-btn" @click="day = state.date">{{ t("common.today") }}</button>
+          <button type="button" class="chip-btn" @click="day = shiftISO(state.date, -1)">
             {{ t("common.yesterday") }}
           </button>
         </div>
@@ -172,33 +174,43 @@ async function remove() {
             placeholder="1h30m"
             @input="error = ''"
           />
-          <button v-for="m in [60, 120, 180, 240, 480]" :key="m" class="chip-btn" @click="quick(m)">
+          <button
+            v-for="m in [60, 120, 180, 240, 480]"
+            :key="m"
+            type="button"
+            class="chip-btn"
+            @click="quick(m)"
+          >
             {{ fmtDur(m) }}
           </button>
         </div>
       </div>
 
-      <label class="field">
+      <div class="field align-top">
         <span class="lab">{{ t("dlg.desc") }}</span>
-        <div class="note-wrap">
-          <textarea
-            ref="noteEl"
-            v-model="note"
-            class="input"
-            rows="3"
-            :placeholder="t('dlg.descPlaceholder')"
-          />
-          <button
-            class="ai"
-            :disabled="busy || !note.trim()"
-            :title="t('dlg.polishTitle')"
-            @click.prevent="polish"
-          >
-            <Icon name="sparkle" :size="12" />
-            {{ busy ? t("dlg.polishing") : t("dlg.polish") }}
-          </button>
-        </div>
-      </label>
+        <MarkdownField
+          ref="noteFieldRef"
+          v-model="note"
+          name="entry-note"
+          :rows="4"
+          :placeholder="t('dlg.descPlaceholder')"
+          :aria-label="t('dlg.desc')"
+          @submit="submit"
+        >
+          <template #actions>
+            <button
+              type="button"
+              class="ai"
+              :disabled="busy || !note.trim()"
+              :title="t('dlg.polishTitle')"
+              @click.prevent="polish"
+            >
+              <Icon name="sparkle" :size="11" />
+              {{ busy ? t("dlg.polishing") : t("dlg.polish") }}
+            </button>
+          </template>
+        </MarkdownField>
+      </div>
 
       <div class="attach-row">
         <ImageAttach ref="attachEl" v-model="images" />
@@ -208,12 +220,12 @@ async function remove() {
     </div>
 
     <template #footer>
-      <button v-if="isEdit" class="btn danger" @click="remove">
+      <button v-if="isEdit" type="button" class="btn danger" @click="remove">
         {{ confirmDelete ? t("common.deleteAgain") : t("common.delete") }}
       </button>
       <div style="flex: 1"></div>
-      <button class="btn" @click="closeModal">{{ t("common.cancel") }}</button>
-      <button class="btn primary" @click="submit">{{ t("common.save") }}</button>
+      <button type="button" class="btn" @click="closeModal">{{ t("common.cancel") }}</button>
+      <button type="button" class="btn primary" @click="submit">{{ t("common.save") }}</button>
     </template>
   </Modal>
 </template>
@@ -224,7 +236,7 @@ async function remove() {
   grid-template-columns: 58px 1fr;
   align-items: center;
   gap: 10px;
-  margin-bottom: 9px;
+  margin-bottom: 10px;
 }
 
 .lab {
@@ -232,12 +244,12 @@ async function remove() {
   color: var(--text-3);
 }
 
-.field:has(textarea) {
+.field.align-top {
   align-items: start;
 }
 
-.field:has(textarea) .lab {
-  padding-top: 7px;
+.field.align-top .lab {
+  padding-top: 8px;
 }
 
 .dates {
@@ -253,14 +265,15 @@ async function remove() {
 }
 
 .chip-btn {
-  height: 26px;
-  padding: 0 8px;
+  height: 28px;
+  padding: 0 9px;
   border-radius: 6px;
-  border: 0.5px solid var(--line-strong);
+  border: 1px solid var(--line-strong);
   font-size: 11.5px;
   color: var(--text-2);
   background: var(--surface);
   white-space: nowrap;
+  transition: background-color 120ms ease, color 120ms ease;
 }
 
 .chip-btn:hover {
@@ -268,32 +281,27 @@ async function remove() {
   color: var(--text);
 }
 
-.note-wrap {
-  position: relative;
-}
-
-.note-wrap .input {
-  width: 100%;
-  padding-bottom: 30px;
-}
-
 .ai {
-  position: absolute;
-  right: 6px;
-  bottom: 6px;
-  height: 21px;
-  padding: 0 7px;
+  height: 22px;
+  padding: 0 8px;
   border-radius: 5px;
   background: var(--accent-soft);
   color: var(--accent);
   font-size: 11px;
-  display: flex;
+  font-weight: 500;
+  display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: 4px;
+  transition: background-color 120ms ease, opacity 120ms ease;
+}
+
+.ai:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
 }
 
 .ai:disabled {
   opacity: 0.4;
+  cursor: not-allowed;
 }
 
 .err {

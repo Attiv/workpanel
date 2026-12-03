@@ -78,11 +78,12 @@ jobs:
             - **Windows** — `WorkPanel_*_x64-setup.exe` (recommended) or `WorkPanel_*_x64_en-US.msi`.
 
             **What it does**
+            - Minimalist UI with four built-in themes (**Paper**, **Claude**, **GitHub**, **Trae**), each with dedicated **Light** and **Dark** palettes plus a sidebar quick-switcher.
+            - Notebook-style Todos panel: single-column checkable checklist with direct quick-capture, in-place Markdown editing, interactive sub-task checkboxes (`- [ ]`), optional dates, collapsible completed section, and drag-and-drop reordering — kept separate from tasks and time logs.
+            - Full Markdown support across all notes (Todos, Tasks, Time Entries, Projects, and Daily Reports) with Write/Preview toggle (`⌘E`).
             - Four-column board; drag a card to Today / Doing / Done, timers start and stop with it.
-            - Standalone Todos panel: lightweight three-column checklist with inline editing, optional due dates, notes, and drag-and-drop reordering, kept separate from tasks and time logs.
-            - Manual time entries when you forgot to hit start.
-            - Per-project rollups and a 7-day chart.
-            - Daily report in Chinese, English or both; click a line to copy that line, or copy the whole report. Optional AI translate-and-polish over any OpenAI-compatible endpoint.
+            - Manual time entries when you forgot to hit start, per-project rollups, and a 7-day chart.
+            - Daily report in Chinese, English or both; click a line to copy that line, or copy/export the whole report. Optional AI translate-and-polish over any OpenAI-compatible endpoint.
             - Notes accept pasted screenshots.
             - Everything lives in one local SQLite file. No account, no cloud.
           releaseDraft: false

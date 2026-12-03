@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, reactive, ref } from "vue";
 import Icon from "./Icon.vue";
 import TodoCard from "./TodoCard.vue";
+import MarkdownField from "./MarkdownField.vue";
 import {
   clearDoneTodosFlow,
   deleteTodoFlow,
@@ -10,14 +11,14 @@ import {
   state,
   toast,
 } from "../store";
+import { toggleMarkdownTask } from "../markdown";
 import { t } from "../i18n";
-import type { Status, Todo, TodoInput } from "../types";
+import type { Todo, TodoInput } from "../types";
 
-const boardEl = ref<HTMLElement | null>(null);
+const listEl = ref<HTMLElement | null>(null);
 const composeTitleEl = ref<HTMLInputElement | null>(null);
-const composeNoteEl = ref<HTMLTextAreaElement | null>(null);
 const composeDueEl = ref<HTMLInputElement | null>(null);
-const inlineTitleEl = ref<HTMLInputElement | null>(null);
+const composeNoteRef = ref<InstanceType<typeof MarkdownField> | null>(null);
 
 const query = ref("");
 const composeTitle = ref("");
@@ -25,11 +26,7 @@ const composeNote = ref("");
 const composeDue = ref("");
 const composeNoteOpen = ref(false);
 const composeDueOpen = ref(false);
-
-const inlineAddCol = ref<Status | null>(null);
-const inlineTitle = ref("");
-const inlineNote = ref("");
-const inlineDue = ref("");
+const showDone = ref(true);
 
 const editingId = ref<number | null>(null);
 const freshId = ref<number | null>(null);
@@ -48,15 +45,6 @@ function markFresh(id: number | null) {
 
 const allTodos = computed(() => state.snap?.todos ?? []);
 
-const subtitle = computed(() => {
-  const list = allTodos.value;
-  if (!list.length) return t("todos.subtitleEmpty");
-  const todo = list.filter((x) => x.status === "todo").length;
-  const doing = list.filter((x) => x.status === "doing").length;
-  const done = list.filter((x) => x.status === "done").length;
-  return t("todos.subtitleCounts", { todo, doing, done });
-});
-
 const filteredTodos = computed(() => {
   const q = query.value.trim().toLowerCase();
   if (!q) return allTodos.value;
@@ -66,38 +54,13 @@ const filteredTodos = computed(() => {
   );
 });
 
-const columns = computed(() => {
-  const q = query.value.trim();
-  const list = filteredTodos.value;
-  return [
-    {
-      key: "todo" as Status,
-      title: t("todos.colTodo"),
-      dot: "var(--text-3)",
-      items: list.filter((x) => x.status === "todo"),
-      emptyTitle: q ? t("todos.emptySearchTitle") : t("todos.emptyTodoTitle"),
-      emptySub: q ? t("todos.emptySearchSub") : t("todos.emptyTodoSub"),
-      allowQuickAdd: true,
-    },
-    {
-      key: "doing" as Status,
-      title: t("todos.colDoing"),
-      dot: "var(--accent)",
-      items: list.filter((x) => x.status === "doing"),
-      emptyTitle: q ? t("todos.emptySearchTitle") : t("todos.emptyDoingTitle"),
-      emptySub: q ? t("todos.emptySearchSub") : t("todos.emptyDoingSub"),
-      allowQuickAdd: true,
-    },
-    {
-      key: "done" as Status,
-      title: t("todos.colDone"),
-      dot: "var(--ok)",
-      items: list.filter((x) => x.status === "done"),
-      emptyTitle: q ? t("todos.emptySearchTitle") : t("todos.emptyDoneTitle"),
-      emptySub: q ? t("todos.emptySearchSub") : t("todos.emptyDoneSub"),
-      allowQuickAdd: false,
-    },
-  ];
+const openTodos = computed(() => filteredTodos.value.filter((x) => x.status !== "done"));
+const doneTodos = computed(() => filteredTodos.value.filter((x) => x.status === "done"));
+
+const openCountLabel = computed(() => {
+  const totalOpen = allTodos.value.filter((x) => x.status !== "done").length;
+  if (!allTodos.value.length) return t("todos.subtitleEmpty");
+  return t("todos.openCount", { n: totalOpen });
 });
 
 const hasNoteDraft = computed(() => composeNoteOpen.value || Boolean(composeNote.value.trim()));
@@ -106,7 +69,7 @@ const showComposeDate = computed(() => composeDueOpen.value || Boolean(composeDu
 async function toggleComposeNote() {
   composeNoteOpen.value = !composeNoteOpen.value;
   await nextTick();
-  if (composeNoteOpen.value) composeNoteEl.value?.focus();
+  if (composeNoteOpen.value) composeNoteRef.value?.focus();
   else composeTitleEl.value?.focus();
 }
 
@@ -159,70 +122,13 @@ function onComposeTitleKeydown(e: KeyboardEvent) {
   if (e.key === "Enter" && e.shiftKey) {
     e.preventDefault();
     if (!composeNoteOpen.value) void toggleComposeNote();
-    else composeNoteEl.value?.focus();
-  }
-}
-
-function onComposeNoteKeydown(e: KeyboardEvent) {
-  if (e.isComposing || e.keyCode === 229) return;
-  if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
-    e.preventDefault();
-    void submitCompose();
-  }
-}
-
-async function openInlineAdd(status: Status) {
-  editingId.value = null;
-  inlineAddCol.value = status;
-  inlineTitle.value = "";
-  inlineNote.value = "";
-  inlineDue.value = "";
-  await nextTick();
-  inlineTitleEl.value?.focus();
-}
-
-function closeInlineAdd() {
-  inlineAddCol.value = null;
-}
-
-async function submitInlineAdd() {
-  if (!inlineAddCol.value) return;
-  const title = inlineTitle.value.trim();
-  if (!title) {
-    toast(t("todos.errTitle"), "err");
-    inlineTitleEl.value?.focus();
-    return;
-  }
-  const id = await saveTodoFlow({
-    title,
-    note: inlineNote.value.trim(),
-    status: inlineAddCol.value,
-    dueDate: inlineDue.value.trim() || null,
-  });
-  if (id) {
-    markFresh(id);
-    inlineAddCol.value = null;
-    inlineTitle.value = "";
-    inlineNote.value = "";
-    inlineDue.value = "";
-  }
-}
-
-function onInlineKeydown(e: KeyboardEvent) {
-  if (e.isComposing || e.keyCode === 229) return;
-  if (e.key === "Escape") {
-    e.preventDefault();
-    closeInlineAdd();
-    return;
-  }
-  if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
-    e.preventDefault();
-    void submitInlineAdd();
+    else composeNoteRef.value?.focus();
   }
 }
 
 async function handleToggleDone(todo: Todo) {
-  const nextStatus: Status = todo.status === "done" ? "todo" : "done";
+  const nextStatus = todo.status === "done" ? "todo" : "done";
+  if (editingId.value === todo.id && nextStatus === "done") editingId.value = null;
   markFresh(todo.id);
   await saveTodoFlow(
     {
@@ -236,15 +142,15 @@ async function handleToggleDone(todo: Todo) {
   );
 }
 
-async function handleMove(todo: Todo, nextStatus: Status) {
-  if (todo.status === nextStatus) return;
-  markFresh(todo.id);
+async function handleToggleNoteTask(todo: Todo, taskIndex: number) {
+  const nextNote = toggleMarkdownTask(todo.note, taskIndex);
+  if (nextNote === todo.note) return;
   await saveTodoFlow(
     {
       id: todo.id,
       title: todo.title,
-      note: todo.note,
-      status: nextStatus,
+      note: nextNote,
+      status: todo.status,
       dueDate: todo.dueDate,
     },
     true,
@@ -253,7 +159,6 @@ async function handleMove(todo: Todo, nextStatus: Status) {
 
 function handleStartEdit(id: number) {
   if (Date.now() - lastDragEndAt < 180) return;
-  inlineAddCol.value = null;
   editingId.value = id;
 }
 
@@ -284,11 +189,10 @@ async function handleClearDone() {
   await clearDoneTodosFlow();
 }
 
-/* ------------------------------------------------------------------ PointerEvent 拖拽（WKWebView 友好，支持跨列与列内重排） */
+/* ------------------------------------------------------------------ 纵向 PointerEvent 拖拽排序 */
 
-interface CardRect {
+interface RowRect {
   id: number;
-  col: Status;
   top: number;
   bottom: number;
   mid: number;
@@ -297,9 +201,7 @@ interface CardRect {
 const drag = reactive({
   active: false,
   todo: null as Todo | null,
-  from: "" as Status | "",
-  overCol: "" as Status | "",
-  overCardId: null as number | null,
+  overId: null as number | null,
   overPos: "" as "before" | "after" | "",
   x: 0,
   y: 0,
@@ -311,19 +213,16 @@ const drag = reactive({
 let startX = 0;
 let startY = 0;
 let lastDragEndAt = 0;
-let pending: { todo: Todo; from: Status } | null = null;
-let colRects: { key: Status; r: DOMRect }[] = [];
-let cardRects: CardRect[] = [];
+let pending: Todo | null = null;
+let rowRects: RowRect[] = [];
 
 function onGrab(e: PointerEvent, todo: Todo, el: HTMLElement) {
-  if (e.button !== 0) return;
-  if ((e.target as HTMLElement).closest("button:not(.title-btn),input,textarea,select")) return;
-  const colEl = el.closest("[data-todo-col]") as HTMLElement | null;
-  const from = colEl?.dataset.todoCol as Status | undefined;
-  if (!from) return;
+  if (e.button !== 0 || query.value.trim()) return;
+  const target = e.target as HTMLElement;
+  if (target.closest("button:not(.title-btn),a,input,textarea,select,[data-md-task-index]")) return;
 
   const r = el.getBoundingClientRect();
-  pending = { todo, from };
+  pending = todo;
   startX = e.clientX;
   startY = e.clientY;
   drag.ox = e.clientX - r.left;
@@ -334,18 +233,14 @@ function onGrab(e: PointerEvent, todo: Todo, el: HTMLElement) {
   window.addEventListener("pointercancel", onUp);
 }
 
-function measureDropZones(draggedId: number) {
-  colRects = Array.from(boardEl.value?.querySelectorAll<HTMLElement>("[data-todo-col]") || []).map(
-    (el) => ({ key: el.dataset.todoCol as Status, r: el.getBoundingClientRect() }),
-  );
-  cardRects = Array.from(boardEl.value?.querySelectorAll<HTMLElement>("[data-todo-id]") || [])
+function measureRows(draggedId: number) {
+  rowRects = Array.from(listEl.value?.querySelectorAll<HTMLElement>("[data-todo-id]") || [])
     .map((el) => {
       const id = Number(el.dataset.todoId);
-      const col = (el.closest("[data-todo-col]") as HTMLElement | null)?.dataset.todoCol as Status;
       const r = el.getBoundingClientRect();
-      return { id, col, top: r.top, bottom: r.bottom, mid: r.top + r.height / 2 };
+      return { id, top: r.top, bottom: r.bottom, mid: r.top + r.height / 2 };
     })
-    .filter((c) => c.id && c.id !== draggedId && Boolean(c.col));
+    .filter((c) => c.id && c.id !== draggedId);
 }
 
 function onMove(e: PointerEvent) {
@@ -353,46 +248,33 @@ function onMove(e: PointerEvent) {
   if (!drag.active) {
     if (Math.hypot(e.clientX - startX, e.clientY - startY) < 6) return;
     drag.active = true;
-    drag.todo = pending.todo;
-    drag.from = pending.from;
-    measureDropZones(pending.todo.id);
+    drag.todo = pending;
+    measureRows(pending.id);
     document.body.classList.add("is-dragging");
   }
   e.preventDefault();
   drag.x = e.clientX;
   drag.y = e.clientY;
 
-  const hitCol = colRects.find(
-    (c) => e.clientX >= c.r.left && e.clientX <= c.r.right && e.clientY >= c.r.top && e.clientY <= c.r.bottom,
-  );
-  drag.overCol = hitCol ? hitCol.key : "";
-
-  if (!hitCol) {
-    drag.overCardId = null;
+  if (!rowRects.length) {
+    drag.overId = null;
     drag.overPos = "";
     return;
   }
 
-  const colCards = cardRects.filter((c) => c.col === hitCol.key);
-  if (!colCards.length) {
-    drag.overCardId = null;
-    drag.overPos = "";
-    return;
-  }
-
-  const direct = colCards.find((c) => e.clientY >= c.top - 5 && e.clientY <= c.bottom + 5);
+  const direct = rowRects.find((c) => e.clientY >= c.top && e.clientY <= c.bottom);
   if (direct) {
-    drag.overCardId = direct.id;
+    drag.overId = direct.id;
     drag.overPos = e.clientY > direct.mid ? "after" : "before";
     return;
   }
 
-  if (e.clientY < colCards[0].top) {
-    drag.overCardId = colCards[0].id;
+  if (e.clientY < rowRects[0].top) {
+    drag.overId = rowRects[0].id;
     drag.overPos = "before";
   } else {
-    const last = colCards[colCards.length - 1];
-    drag.overCardId = last.id;
+    const last = rowRects[rowRects.length - 1];
+    drag.overId = last.id;
     drag.overPos = "after";
   }
 }
@@ -405,45 +287,29 @@ async function onUp() {
 
   const active = drag.active;
   const todo = drag.todo;
-  const targetCol = drag.overCol;
-  const targetCardId = drag.overCardId;
+  const targetId = drag.overId;
   const targetPos = drag.overPos;
 
   drag.active = false;
   drag.todo = null;
-  drag.from = "";
-  drag.overCol = "";
-  drag.overCardId = null;
+  drag.overId = null;
   drag.overPos = "";
   pending = null;
 
   if (active) lastDragEndAt = Date.now();
-  if (!active || !todo || !targetCol) return;
+  if (!active || !todo || !targetId) return;
 
-  const currentColIds = allTodos.value
-    .filter((item) => item.status === targetCol)
-    .map((item) => item.id);
-  const nextIds = currentColIds.filter((id) => id !== todo.id);
+  const currentIds = openTodos.value.map((x) => x.id);
+  const nextIds = currentIds.filter((id) => id !== todo.id);
+  const idx = nextIds.indexOf(targetId);
+  if (idx < 0) return;
+  nextIds.splice(targetPos === "after" ? idx + 1 : idx, 0, todo.id);
 
-  if (targetCardId) {
-    const idx = nextIds.indexOf(targetCardId);
-    if (idx >= 0) {
-      nextIds.splice(targetPos === "after" ? idx + 1 : idx, 0, todo.id);
-    } else {
-      nextIds.push(todo.id);
-    }
-  } else {
-    nextIds.unshift(todo.id);
+  if (currentIds.length === nextIds.length && currentIds.every((id, i) => id === nextIds[i])) {
+    return;
   }
-
-  const unchanged =
-    todo.status === targetCol &&
-    currentColIds.length === nextIds.length &&
-    currentColIds.every((id, idx) => id === nextIds[idx]);
-  if (unchanged) return;
-
   markFresh(todo.id);
-  await reorderTodosFlow(targetCol, nextIds);
+  await reorderTodosFlow("todo", nextIds);
 }
 
 onBeforeUnmount(() => {
@@ -457,231 +323,196 @@ onBeforeUnmount(() => {
 
 const ghostStyle = computed(() => ({
   width: `${drag.w}px`,
-  transform: `translate3d(${drag.x - drag.ox}px, ${drag.y - drag.oy}px, 0) scale(1.015)`,
+  transform: `translate3d(${drag.x - drag.ox}px, ${drag.y - drag.oy}px, 0) scale(1.01)`,
 }));
 </script>
 
 <template>
   <section class="view">
-    <header class="head">
-      <div class="head-title">
-        <h1>{{ t("todos.title") }}</h1>
-        <span class="sub">{{ subtitle }}</span>
-      </div>
+    <div class="scroll">
+      <div class="notebook">
+        <header class="head">
+          <div class="head-left">
+            <h1>{{ t("todos.title") }}</h1>
+            <span class="sub num">{{ openCountLabel }}</span>
+          </div>
 
-      <div class="search">
-        <Icon name="search" :size="13" />
-        <input
-          v-model="query"
-          type="search"
-          name="todo-search"
-          autocomplete="off"
-          class="sinput"
-          :placeholder="t('todos.search')"
-          :aria-label="t('todos.search')"
-        />
-        <button
-          v-if="query"
-          type="button"
-          class="clear-search"
-          :aria-label="t('todos.clearSearch')"
-          :title="t('todos.clearSearch')"
-          @click="query = ''"
-        >
-          <Icon name="close" :size="11" />
-        </button>
-      </div>
-    </header>
-
-    <form class="composer" @submit.prevent="submitCompose">
-      <div class="compose-row">
-        <span class="compose-lead" aria-hidden="true">
-          <Icon name="plus" :size="13" />
-        </span>
-        <input
-          ref="composeTitleEl"
-          v-model="composeTitle"
-          type="text"
-          name="todo-title"
-          autocomplete="off"
-          class="compose-title"
-          :placeholder="t('todos.composePlaceholder')"
-          :aria-label="t('todos.composePlaceholder')"
-          @keydown="onComposeTitleKeydown"
-        />
-
-        <div class="compose-tools">
-          <button
-            type="button"
-            class="tool-btn"
-            :class="{ on: hasNoteDraft }"
-            :aria-expanded="composeNoteOpen"
-            @click="toggleComposeNote"
-          >
-            <Icon name="note" :size="12" />
-            <span>{{ composeNote.trim() ? t("todos.composeNoteFilled") : t("todos.composeNote") }}</span>
-          </button>
-
-          <div v-if="showComposeDate" class="date-pill">
+          <div class="search">
+            <Icon name="search" :size="13" />
             <input
-              ref="composeDueEl"
-              v-model="composeDue"
-              type="date"
-              name="todo-due"
-              :aria-label="t('todos.composeDateAria')"
+              v-model="query"
+              type="search"
+              name="todo-search"
+              autocomplete="off"
+              class="sinput"
+              :placeholder="t('todos.search')"
+              :aria-label="t('todos.search')"
             />
             <button
+              v-if="query"
               type="button"
-              class="date-clear"
-              :aria-label="t('todos.clearDate')"
-              :title="t('todos.clearDate')"
-              @click="clearComposeDue"
+              class="clear-search"
+              :aria-label="t('todos.clearSearch')"
+              :title="t('todos.clearSearch')"
+              @click="query = ''"
             >
               <Icon name="close" :size="11" />
             </button>
           </div>
-          <button
-            v-else
-            type="button"
-            class="tool-btn"
-            :aria-label="t('todos.composeDateAria')"
-            @click="openComposeDue"
-          >
-            <Icon name="calendar" :size="12" />
-            <span>{{ t("todos.composeDate") }}</span>
-          </button>
+        </header>
 
-          <button type="submit" class="btn primary">{{ t("todos.add") }}</button>
-        </div>
-      </div>
+        <!-- 极简记事本顶行直写 -->
+        <form class="composer" @submit.prevent="submitCompose">
+          <div class="compose-row">
+            <span class="compose-plus" aria-hidden="true">
+              <Icon name="plus" :size="15" />
+            </span>
+            <input
+              ref="composeTitleEl"
+              v-model="composeTitle"
+              type="text"
+              name="todo-title"
+              autocomplete="off"
+              class="compose-title"
+              :placeholder="t('todos.composePlaceholder')"
+              :aria-label="t('todos.composePlaceholder')"
+              @keydown="onComposeTitleKeydown"
+            />
+            <div class="compose-tools">
+              <button
+                type="button"
+                class="tool-btn"
+                :class="{ on: hasNoteDraft }"
+                :aria-expanded="composeNoteOpen"
+                @click="toggleComposeNote"
+              >
+                <Icon name="note" :size="12" />
+                <span>{{ composeNote.trim() ? t("todos.composeNoteFilled") : t("todos.composeNote") }}</span>
+              </button>
 
-      <div v-if="composeNoteOpen" class="compose-note-wrap">
-        <textarea
-          ref="composeNoteEl"
-          v-model="composeNote"
-          name="todo-note"
-          autocomplete="off"
-          rows="2"
-          class="input compose-note"
-          :placeholder="t('todos.composeNotePlaceholder')"
-          :aria-label="t('todos.composeNote')"
-          @keydown="onComposeNoteKeydown"
-        ></textarea>
-        <div class="compose-note-hint">
-          <span>{{ t("todos.composeNoteHint") }}</span>
-          <span>{{ t("todos.composeSubmitHint") }}</span>
-        </div>
-      </div>
-    </form>
+              <div v-if="showComposeDate" class="date-pill">
+                <input
+                  ref="composeDueEl"
+                  v-model="composeDue"
+                  type="date"
+                  name="todo-due"
+                  :aria-label="t('todos.composeDateAria')"
+                />
+                <button
+                  type="button"
+                  class="date-clear"
+                  :aria-label="t('todos.clearDate')"
+                  :title="t('todos.clearDate')"
+                  @click="clearComposeDue"
+                >
+                  <Icon name="close" :size="10" />
+                </button>
+              </div>
+              <button
+                v-else
+                type="button"
+                class="tool-btn"
+                :aria-label="t('todos.composeDateAria')"
+                @click="openComposeDue"
+              >
+                <Icon name="calendar" :size="12" />
+                <span>{{ t("todos.composeDate") }}</span>
+              </button>
 
-    <div ref="boardEl" class="board">
-      <div
-        v-for="col in columns"
-        :key="col.key"
-        class="col"
-        :data-todo-col="col.key"
-        :class="{ doing: col.key === 'doing', over: drag.active && drag.overCol === col.key }"
-      >
-        <div class="col-head">
-          <span class="col-dot" :style="{ background: col.dot }"></span>
-          <h2 class="col-title">{{ col.title }}</h2>
-          <span class="col-count num" :class="{ active: col.items.length > 0 }">
-            {{ col.items.length }}
-          </span>
-          <button
-            v-if="col.key === 'done' && col.items.length && !query.trim()"
-            type="button"
-            class="col-clear"
-            :class="{ armed: armedClearDone }"
-            @click="handleClearDone"
-          >
-            {{ armedClearDone ? t("todos.clearDoneConfirm") : t("todos.clearDone") }}
-          </button>
-        </div>
+              <button
+                v-if="composeTitle.trim() || composeNote.trim()"
+                type="submit"
+                class="btn sm primary"
+              >
+                {{ t("todos.add") }}
+              </button>
+            </div>
+          </div>
 
-        <div class="col-body">
+          <div v-if="composeNoteOpen" class="compose-note-wrap">
+            <MarkdownField
+              ref="composeNoteRef"
+              v-model="composeNote"
+              name="todo-note"
+              :rows="3"
+              :placeholder="t('todos.composeNotePlaceholder')"
+              :aria-label="t('todos.composeNote')"
+              @submit="submitCompose"
+            />
+          </div>
+        </form>
+
+        <!-- 未完成记事本清单 -->
+        <div ref="listEl" class="list">
           <TodoCard
-            v-for="item in col.items"
+            v-for="item in openTodos"
             :key="item.id"
             :todo="item"
             :today="state.today"
             :editing="editingId === item.id"
             :dimmed="drag.active && drag.todo?.id === item.id"
             :fresh="freshId === item.id"
-            :drop-indicator="
-              drag.active && drag.overCol === col.key && drag.overCardId === item.id
-                ? drag.overPos
-                : ''
-            "
+            :drop-indicator="drag.active && drag.overId === item.id ? drag.overPos : ''"
             @grab="onGrab"
             @toggle-done="handleToggleDone"
-            @move="handleMove"
+            @toggle-note-task="handleToggleNoteTask"
             @start-edit="handleStartEdit"
             @cancel-edit="editingId = null"
             @save="handleSaveEdit"
             @delete="handleDelete"
           />
 
-          <div v-if="!col.items.length" class="empty-col">
-            <b>{{ col.emptyTitle }}</b>
-            <span>{{ col.emptySub }}</span>
+          <div v-if="!openTodos.length && !doneTodos.length" class="empty">
+            <b>{{ query.trim() ? t("todos.emptySearchTitle") : t("todos.emptyTodoTitle") }}</b>
+            <span>{{ query.trim() ? t("todos.emptySearchSub") : t("todos.emptyNotebookSub") }}</span>
           </div>
-
-          <div v-if="col.allowQuickAdd" class="col-foot">
-            <form
-              v-if="inlineAddCol === col.key"
-              class="inline-add"
-              @submit.prevent="submitInlineAdd"
-              @keydown="onInlineKeydown"
-            >
-              <input
-                ref="inlineTitleEl"
-                v-model="inlineTitle"
-                type="text"
-                name="inline-todo-title"
-                autocomplete="off"
-                class="input"
-                :placeholder="t('todos.inlineTitlePlaceholder', { col: col.title })"
-                :aria-label="t('todos.addToCol', { col: col.title })"
-              />
-              <textarea
-                v-model="inlineNote"
-                name="inline-todo-note"
-                autocomplete="off"
-                rows="2"
-                class="input inline-note"
-                :placeholder="t('todos.inlineNotePlaceholder')"
-                :aria-label="t('todos.composeNote')"
-              ></textarea>
-              <div class="inline-foot">
-                <input
-                  v-model="inlineDue"
-                  type="date"
-                  name="inline-todo-due"
-                  class="input inline-date"
-                  :aria-label="t('todos.composeDateAria')"
-                />
-                <span class="spacer"></span>
-                <button type="button" class="btn sm ghost" @click="closeInlineAdd">
-                  {{ t("common.cancel") }}
-                </button>
-                <button type="submit" class="btn sm primary">
-                  {{ t("todos.add") }}
-                </button>
-              </div>
-            </form>
-
-            <button
-              v-else
-              type="button"
-              class="add-col-btn"
-              @click="openInlineAdd(col.key)"
-            >
-              <Icon name="plus" :size="11" />
-              <span>{{ t("todos.addToCol", { col: col.title }) }}</span>
-            </button>
+          <div v-else-if="!openTodos.length && !query.trim()" class="all-done">
+            {{ t("todos.allClear") }}
           </div>
         </div>
+
+        <!-- 底部可折叠已完成分区 -->
+        <section v-if="doneTodos.length" class="done-section">
+          <div class="done-head">
+            <button
+              type="button"
+              class="done-toggle"
+              :aria-expanded="showDone"
+              @click="showDone = !showDone"
+            >
+              <Icon :name="showDone ? 'chevronDown' : 'right'" :size="12" />
+              <span>{{ t("todos.colDone") }}</span>
+              <span class="done-num num">{{ doneTodos.length }}</span>
+            </button>
+
+            <button
+              v-if="!query.trim()"
+              type="button"
+              class="clear-done"
+              :class="{ armed: armedClearDone }"
+              @click="handleClearDone"
+            >
+              {{ armedClearDone ? t("todos.clearDoneConfirm") : t("todos.clearDoneAll") }}
+            </button>
+          </div>
+
+          <div v-if="showDone" class="done-list">
+            <TodoCard
+              v-for="item in doneTodos"
+              :key="item.id"
+              :todo="item"
+              :today="state.today"
+              :editing="editingId === item.id"
+              :fresh="freshId === item.id"
+              @toggle-done="handleToggleDone"
+              @toggle-note-task="handleToggleNoteTask"
+              @start-edit="handleStartEdit"
+              @cancel-edit="editingId = null"
+              @save="handleSaveEdit"
+              @delete="handleDelete"
+            />
+          </div>
+        </section>
       </div>
     </div>
 
@@ -699,36 +530,51 @@ const ghostStyle = computed(() => ({
   flex-direction: column;
   height: 100%;
   min-height: 0;
-  padding: 14px 16px 16px;
-  gap: 11px;
+}
+
+.scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 26px 32px 48px;
+  display: flex;
+  justify-content: center;
+}
+
+.notebook {
+  width: 100%;
+  max-width: 740px;
+  display: flex;
+  flex-direction: column;
+  align-self: flex-start;
 }
 
 .head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  flex: none;
+  gap: 14px;
+  margin-bottom: 18px;
 }
 
-.head-title {
+.head-left {
   display: flex;
   align-items: baseline;
   gap: 10px;
   min-width: 0;
-  flex-wrap: wrap;
 }
 
 .head h1 {
   margin: 0;
-  font-size: 16px;
-  font-weight: 500;
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
   color: var(--text);
   text-wrap: balance;
 }
 
 .sub {
-  font-size: 12px;
+  font-size: 12.5px;
   color: var(--text-3);
 }
 
@@ -736,29 +582,29 @@ const ghostStyle = computed(() => ({
   display: flex;
   align-items: center;
   gap: 6px;
-  height: 28px;
-  padding: 0 8px;
-  border: 0.5px solid var(--line-strong);
-  border-radius: var(--r-sm);
-  background: var(--surface);
+  height: 30px;
+  width: 210px;
+  padding: 0 9px;
+  border-radius: 7px;
+  background: var(--sunken);
+  border: 1px solid transparent;
   color: var(--text-3);
-  width: 224px;
-  flex: none;
-  transition: border-color 140ms ease, box-shadow 140ms ease;
+  transition: border-color 140ms ease, background-color 140ms ease, box-shadow 140ms ease;
 }
 
 .search:focus-within {
+  background: var(--surface);
   border-color: var(--accent);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 13%, transparent);
 }
 
 .sinput {
   border: none;
   outline: none;
   background: transparent;
-  font-size: 12.5px;
   width: 100%;
   min-width: 0;
+  font-size: 12.5px;
   color: var(--text);
 }
 
@@ -774,89 +620,71 @@ const ghostStyle = computed(() => ({
   place-items: center;
   color: var(--text-3);
   flex: none;
-  cursor: pointer;
 }
 
 .clear-search:hover {
-  background: var(--sunken);
+  background: var(--sunken-2);
   color: var(--text);
 }
 
-/* 顶部快捷录入 */
+/* 记事本顶行直写 */
 .composer {
-  flex: none;
-  background: var(--surface);
-  border: 0.5px solid var(--line-strong);
-  border-radius: var(--r);
-  padding: 7px 9px;
-  transition: border-color 140ms ease, box-shadow 140ms ease;
-}
-
-.composer:focus-within {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 13%, transparent);
+  padding: 6px 6px 10px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 4px;
 }
 
 .compose-row {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 10px;
   min-width: 0;
 }
 
-.compose-lead {
-  width: 24px;
-  height: 24px;
-  border-radius: 6px;
-  background: var(--accent-soft);
-  color: var(--accent);
+.compose-plus {
+  width: 18px;
+  height: 18px;
   display: grid;
   place-items: center;
+  color: var(--accent);
   flex: none;
 }
 
 .compose-title {
   flex: 1;
   min-width: 0;
-  height: 28px;
+  height: 30px;
   border: none;
+  outline: none;
   background: transparent;
-  font-size: 13px;
+  font-size: 14px;
   color: var(--text);
-  padding: 0 2px;
+  padding: 0;
 }
 
 .compose-title::placeholder {
   color: var(--text-3);
 }
 
-.compose-title:focus-visible {
-  outline: none;
-}
-
 .compose-tools {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   flex: none;
 }
 
 .tool-btn {
-  height: 28px;
-  padding: 0 9px;
-  border-radius: var(--r-sm);
-  border: 0.5px solid transparent;
+  height: 25px;
+  padding: 0 8px;
+  border-radius: 6px;
   background: var(--sunken);
   color: var(--text-2);
-  font-size: 12px;
+  font-size: 11.5px;
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   white-space: nowrap;
-  cursor: pointer;
-  touch-action: manipulation;
-  transition: background-color 130ms ease, color 130ms ease, border-color 130ms ease,
-    transform 140ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: background-color 120ms ease, color 120ms ease;
 }
 
 .tool-btn:hover {
@@ -864,14 +692,8 @@ const ghostStyle = computed(() => ({
   color: var(--text);
 }
 
-.tool-btn:active {
-  transform: scale(0.97);
-  transition-duration: 0s;
-}
-
 .tool-btn.on {
   background: var(--accent-soft);
-  border-color: var(--accent-line);
   color: var(--accent);
 }
 
@@ -879,34 +701,29 @@ const ghostStyle = computed(() => ({
   display: inline-flex;
   align-items: center;
   gap: 3px;
-  height: 28px;
-  padding: 0 3px 0 8px;
-  border-radius: var(--r-sm);
-  border: 0.5px solid var(--accent-line);
+  height: 25px;
+  padding: 0 4px 0 8px;
+  border-radius: 6px;
   background: var(--accent-soft);
+  border: 1px solid var(--accent-line);
 }
 
 .date-pill input[type="date"] {
   border: none;
   background: transparent;
-  font-size: 12px;
-  color: var(--accent);
-  font-variant-numeric: tabular-nums;
-  height: 24px;
-}
-
-.date-pill input[type="date"]:focus-visible {
   outline: none;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent);
 }
 
 .date-clear {
-  width: 20px;
-  height: 20px;
-  border-radius: 5px;
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
   display: grid;
   place-items: center;
   color: var(--accent);
-  cursor: pointer;
 }
 
 .date-clear:hover {
@@ -914,13 +731,11 @@ const ghostStyle = computed(() => ({
 }
 
 .compose-note-wrap {
-  margin-top: 7px;
-  padding-top: 8px;
-  border-top: 0.5px solid var(--line);
-  animation: revealIn 160ms cubic-bezier(0.22, 1, 0.36, 1);
+  margin: 10px 0 2px 28px;
+  animation: reveal 160ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-@keyframes revealIn {
+@keyframes reveal {
   from {
     opacity: 0;
     transform: translateY(-3px);
@@ -931,204 +746,88 @@ const ghostStyle = computed(() => ({
   }
 }
 
-.compose-note {
-  width: 100%;
-  resize: vertical;
-  min-height: 54px;
-  font-size: 12.5px;
+.btn.sm {
+  height: 25px;
+  padding: 0 10px;
+  font-size: 12px;
 }
 
-.compose-note-hint {
-  margin-top: 4px;
+.list {
   display: flex;
-  justify-content: space-between;
-  font-size: 11px;
+  flex-direction: column;
+}
+
+.empty {
+  padding: 44px 16px;
+  text-align: center;
   color: var(--text-3);
 }
 
-/* 三列看板 */
-.board {
-  flex: 1;
-  min-height: 0;
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
+.empty b {
+  display: block;
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--text-2);
+  margin-bottom: 4px;
 }
 
-.col {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  min-width: 0;
-  background: var(--sunken);
-  border-radius: var(--r);
-  padding: 8px 5px 7px;
-  border: 1px solid transparent;
-  transition: background-color 140ms ease, border-color 140ms ease;
+.empty span {
+  font-size: 12.5px;
 }
 
-.col.over {
-  border-color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 8%, var(--sunken));
+.all-done {
+  padding: 20px 6px 8px;
+  font-size: 12.5px;
+  color: var(--text-3);
 }
 
-.col-head {
+/* 已完成折叠区 */
+.done-section {
+  margin-top: 22px;
+}
+
+.done-head {
   display: flex;
   align-items: center;
-  gap: 7px;
-  padding: 1px 7px 6px;
-  flex: none;
+  justify-content: space-between;
+  padding: 4px 6px 6px;
 }
 
-.col-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  flex: none;
+.done-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 550;
+  color: var(--text-3);
+  transition: color 120ms ease;
 }
 
-.col-title {
-  margin: 0;
-  font-size: 12.5px;
-  font-weight: 600;
-  color: var(--text);
-}
-
-.col-count {
-  padding: 0 7px;
-  height: 18px;
-  line-height: 18px;
-  border-radius: 999px;
-  font-size: 11px;
-  font-weight: 600;
-  background: var(--sunken-2);
+.done-toggle:hover {
   color: var(--text-2);
 }
 
-.col.doing .col-count.active {
-  background: var(--accent-soft);
-  color: var(--accent);
+.done-num {
+  font-weight: 500;
 }
 
-.col[data-todo-col="done"] .col-count.active {
-  background: var(--ok-soft);
-  color: var(--ok);
-}
-
-.col-clear {
-  margin-left: auto;
+.clear-done {
   height: 22px;
-  padding: 0 7px;
+  padding: 0 8px;
   border-radius: 5px;
   font-size: 11.5px;
-  color: var(--text-2);
-  cursor: pointer;
+  color: var(--text-3);
   transition: background-color 120ms ease, color 120ms ease;
 }
 
-.col-clear:hover {
+.clear-done:hover {
   background: var(--danger-soft);
   color: var(--danger);
 }
 
-.col-clear.armed {
+.clear-done.armed {
   background: var(--danger);
   color: #fff;
-}
-
-.col-body {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  overflow-x: hidden;
-  overscroll-behavior: contain;
-  padding: 3px 3px 4px;
-}
-
-.empty-col {
-  border: 1px dashed var(--line-strong);
-  border-radius: var(--r-sm);
-  padding: 18px 12px;
-  text-align: center;
-  margin-bottom: 8px;
-}
-
-.empty-col b {
-  display: block;
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--text-2);
-  margin-bottom: 2px;
-}
-
-.empty-col span {
-  font-size: 11.5px;
-  color: var(--text-3);
-  line-height: 1.5;
-}
-
-.col-foot {
-  margin-top: 2px;
-}
-
-.add-col-btn {
-  width: 100%;
-  height: 29px;
-  border-radius: var(--r-sm);
-  color: var(--text-2);
-  font-size: 12px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  cursor: pointer;
-  transition: background-color 120ms ease, color 120ms ease;
-}
-
-.add-col-btn:hover {
-  background: color-mix(in srgb, var(--text) 6%, transparent);
-  color: var(--text);
-}
-
-.inline-add {
-  background: var(--surface);
-  border: 0.5px solid var(--accent);
-  border-radius: 9px;
-  padding: 8px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 12%, transparent);
-  animation: revealIn 150ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.inline-note {
-  resize: vertical;
-  min-height: 48px;
-  font-size: 12px;
-}
-
-.inline-foot {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-}
-
-.inline-date {
-  height: 26px;
-  padding: 0 6px;
-  font-size: 11.5px;
-  max-width: 126px;
-}
-
-.spacer {
-  flex: 1;
-}
-
-.btn.sm {
-  height: 26px;
-  padding: 0 9px;
-  font-size: 12px;
 }
 
 .drag-layer {
@@ -1140,11 +839,15 @@ const ghostStyle = computed(() => ({
   will-change: transform;
 }
 
-@media (max-width: 820px) {
+@media (max-width: 720px) {
+  .scroll {
+    padding: 18px 18px 40px;
+  }
+
   .head {
     flex-direction: column;
     align-items: stretch;
-    gap: 8px;
+    gap: 10px;
   }
 
   .search {
@@ -1156,25 +859,16 @@ const ghostStyle = computed(() => ({
   }
 
   .compose-title {
-    flex: 1 1 calc(100% - 34px);
+    flex: 1 1 calc(100% - 32px);
   }
 
   .compose-tools {
     width: 100%;
-    justify-content: flex-end;
+    padding-left: 28px;
   }
 
-  .board {
-    grid-template-columns: 1fr;
-    overflow-y: auto;
-  }
-
-  .col {
-    min-height: auto;
-  }
-
-  .col-body {
-    overflow: visible;
+  .compose-note-wrap {
+    margin-left: 0;
   }
 }
 </style>

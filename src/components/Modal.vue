@@ -23,7 +23,13 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKey));
       <div class="sheet" :style="{ width: props.width + 'px' }" role="dialog" aria-modal="true">
         <header class="sheet-head">
           <h2>{{ props.title }}</h2>
-          <button class="close" :title="t('common.close')" @click="emit('close')">
+          <button
+            type="button"
+            class="close"
+            :title="t('common.close')"
+            :aria-label="t('common.close')"
+            @click="emit('close')"
+          >
             <Icon name="close" :size="13" />
           </button>
         </header>
@@ -53,9 +59,9 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKey));
 
 .sheet {
   background: var(--surface);
-  border: 0.5px solid var(--line-strong);
+  border: 1px solid var(--line-strong);
   border-radius: 12px;
-  box-shadow: 0 24px 60px rgba(10, 14, 20, 0.28);
+  box-shadow: var(--shadow-lift);
   max-height: 100%;
   display: flex;
   flex-direction: column;
@@ -67,14 +73,15 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKey));
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 12px 14px 10px;
+  padding: 13px 16px 10px;
   flex: none;
 }
 
 .sheet-head h2 {
   margin: 0;
-  font-size: 13.5px;
-  font-weight: 500;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
 }
 
 .close {
@@ -84,6 +91,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKey));
   display: grid;
   place-items: center;
   color: var(--text-3);
+  transition: background-color 120ms ease, color 120ms ease;
 }
 
 .close:hover {
@@ -92,16 +100,17 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKey));
 }
 
 .sheet-body {
-  padding: 2px 14px 14px;
+  padding: 2px 16px 14px;
   overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .sheet-foot {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 10px 14px;
-  border-top: 0.5px solid var(--line);
+  padding: 10px 16px;
+  border-top: 1px solid var(--line);
   background: color-mix(in srgb, var(--sunken) 55%, var(--surface));
   flex: none;
 }

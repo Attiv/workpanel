@@ -47,6 +47,7 @@ const columns = computed(() => {
     {
       key: "backlog" as Column,
       title: t("board.backlog"),
+      dot: "var(--text-3)",
       tasks: backlog,
       meta: `${backlog.length}`,
       hint: t("board.hintBacklog"),
@@ -54,6 +55,7 @@ const columns = computed(() => {
     {
       key: "today" as Column,
       title: t("board.today"),
+      dot: "var(--accent)",
       tasks: today,
       meta: `${today.length}${est ? " · " + t("board.est") + " " + fmtDur(est) : ""}${
         rec ? " · " + t("board.logged") + " " + fmtDur(rec) : ""
@@ -63,6 +65,7 @@ const columns = computed(() => {
     {
       key: "doing" as Column,
       title: t("board.doing"),
+      dot: "var(--warn)",
       tasks: doing,
       meta: `${doing.length}`,
       hint: t("board.hintDoing"),
@@ -70,6 +73,7 @@ const columns = computed(() => {
     {
       key: "done" as Column,
       title: t("board.done"),
+      dot: "var(--ok)",
       tasks: done,
       meta: done.length ? fmtDur(done.reduce((s, t) => s + t.todayMinutes, 0)) : "0",
       hint: t("board.hintDone"),
@@ -187,14 +191,26 @@ const isToday = computed(() => state.date === state.today);
   <section class="view">
     <header class="head">
       <div class="date">
-        <button class="btn icon ghost" :title="t('board.prevDay')" @click="stepDate(-1)">
+        <button
+          type="button"
+          class="btn icon ghost"
+          :title="t('board.prevDay')"
+          :aria-label="t('board.prevDay')"
+          @click="stepDate(-1)"
+        >
           <Icon name="left" :size="14" />
         </button>
         <h1>{{ fmtDay(state.date) }}</h1>
-        <button class="btn icon ghost" :title="t('board.nextDay')" @click="stepDate(1)">
+        <button
+          type="button"
+          class="btn icon ghost"
+          :title="t('board.nextDay')"
+          :aria-label="t('board.nextDay')"
+          @click="stepDate(1)"
+        >
           <Icon name="right" :size="14" />
         </button>
-        <button v-if="!isToday" class="btn ghost today-btn" @click="setDate(state.today)">
+        <button v-if="!isToday" type="button" class="btn ghost today-btn" @click="setDate(state.today)">
           {{ t("board.backToToday") }}
         </button>
       </div>
@@ -207,8 +223,8 @@ const isToday = computed(() => state.date === state.today);
           </div>
           <div class="bar"><i :style="{ width: progress + '%' }"></i></div>
         </div>
-        <button class="btn" @click="openEntryModal()">{{ t("board.logTime") }}</button>
-        <button class="btn primary" @click="openTaskModal(undefined, 'today')">
+        <button type="button" class="btn" @click="openEntryModal()">{{ t("board.logTime") }}</button>
+        <button type="button" class="btn primary" @click="openTaskModal(undefined, 'today')">
           <Icon name="plus" :size="12" />{{ t("board.newTask") }}
         </button>
       </div>
@@ -220,10 +236,13 @@ const isToday = computed(() => state.date === state.today);
         :key="col.key"
         class="col"
         :data-col="col.key"
-        :class="{ today: col.key === 'today', over: drag.over === col.key && drag.from !== col.key }"
+        :class="{ over: drag.over === col.key && drag.from !== col.key }"
       >
         <div class="col-head">
-          <span class="col-title">{{ col.title }}</span>
+          <span class="col-name">
+            <i class="col-dot" :style="{ background: col.dot }"></i>
+            <span class="col-title">{{ col.title }}</span>
+          </span>
           <span class="col-meta num">{{ col.meta }}</span>
         </div>
 
@@ -243,6 +262,7 @@ const isToday = computed(() => state.date === state.today);
           <div v-if="!col.tasks.length" class="hint">{{ col.hint }}</div>
           <button
             v-if="col.key === 'backlog' || col.key === 'today'"
+            type="button"
             class="add"
             @click="openTaskModal(undefined, col.key)"
           >
@@ -266,8 +286,8 @@ const isToday = computed(() => state.date === state.today);
   flex-direction: column;
   height: 100%;
   min-height: 0;
-  padding: 14px 16px 16px;
-  gap: 12px;
+  padding: 20px 24px 18px;
+  gap: 14px;
 }
 
 .head {
@@ -275,6 +295,7 @@ const isToday = computed(() => state.date === state.today);
   align-items: center;
   gap: 14px;
   flex: none;
+  flex-wrap: wrap;
 }
 
 .date {
@@ -284,15 +305,17 @@ const isToday = computed(() => state.date === state.today);
 }
 
 .date h1 {
-  font-size: 16px;
-  font-weight: 500;
-  margin: 0 4px;
-  min-width: 128px;
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  color: var(--text);
+  margin: 0 5px;
+  min-width: 132px;
 }
 
 .today-btn {
   margin-left: 6px;
-  height: 24px;
+  height: 25px;
   font-size: 12px;
   color: var(--text-2);
 }
@@ -307,8 +330,8 @@ const isToday = computed(() => state.date === state.today);
 .load {
   display: flex;
   flex-direction: column;
-  gap: 3px;
-  width: 92px;
+  gap: 4px;
+  width: 96px;
   margin-right: 4px;
 }
 
@@ -322,7 +345,7 @@ const isToday = computed(() => state.date === state.today);
 }
 
 .load-text b {
-  font-weight: 500;
+  font-weight: 550;
   color: var(--text);
 }
 
@@ -338,7 +361,7 @@ const isToday = computed(() => state.date === state.today);
   height: 100%;
   border-radius: 2px;
   background: var(--accent);
-  transition: width 0.3s ease;
+  transition: width 0.25s ease;
 }
 
 .board {
@@ -346,7 +369,7 @@ const isToday = computed(() => state.date === state.today);
   min-height: 0;
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 9px;
+  gap: 10px;
 }
 
 .col {
@@ -355,37 +378,43 @@ const isToday = computed(() => state.date === state.today);
   min-height: 0;
   background: var(--sunken);
   border-radius: var(--r);
-  padding: 7px 7px 6px;
+  padding: 9px 8px 8px;
   border: 1px solid transparent;
-  transition: background-color 0.14s ease, border-color 0.14s ease;
-}
-
-.col.today {
-  background: var(--accent-soft);
+  transition: background-color 140ms ease, border-color 140ms ease;
 }
 
 .col.over {
   border-color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 9%, var(--sunken));
+  background: color-mix(in srgb, var(--accent) 8%, var(--sunken));
 }
 
 .col-head {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 1px 3px 7px;
+  padding: 1px 4px 9px;
+  flex: none;
+}
+
+.col-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.col-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
   flex: none;
 }
 
 .col-title {
-  font-size: 12px;
-  font-weight: 500;
+  font-size: 12.5px;
+  font-weight: 550;
   color: var(--text-2);
-}
-
-.col.today .col-title {
-  color: var(--accent);
 }
 
 .col-meta {
@@ -404,31 +433,26 @@ const isToday = computed(() => state.date === state.today);
 
 .hint {
   border: 1px dashed var(--line-strong);
-  border-radius: var(--r-sm);
-  padding: 14px 10px;
+  border-radius: 8px;
+  padding: 16px 10px;
   text-align: center;
   font-size: 11.5px;
   color: var(--text-3);
   line-height: 1.5;
 }
 
-.col.today .hint {
-  border-color: var(--accent-line);
-  color: var(--accent);
-}
-
 .add {
   width: 100%;
-  height: 27px;
-  border-radius: var(--r-sm);
+  height: 29px;
+  margin-top: 2px;
+  border-radius: 7px;
   color: var(--text-3);
-  font-size: 11.5px;
+  font-size: 12px;
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 4px;
-  border: 1px dashed transparent;
-  transition: background-color 0.12s ease, color 0.12s ease;
+  transition: background-color 120ms ease, color 120ms ease;
 }
 
 .add:hover {
@@ -443,6 +467,12 @@ const isToday = computed(() => state.date === state.today);
   z-index: 80;
   pointer-events: none;
   will-change: transform;
+}
+
+@media (max-width: 740px) {
+  .board {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 </style>
 

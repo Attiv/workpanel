@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import Icon from "./Icon.vue";
-import type { Status, Todo, TodoInput } from "../types";
+import MarkdownView from "./MarkdownView.vue";
+import MarkdownField from "./MarkdownField.vue";
+import type { Todo, TodoInput } from "../types";
 import { dueLabel, isOverdue, parseISO } from "../utils";
 import { locale, t } from "../i18n";
 
@@ -17,7 +19,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (e: "toggle-done", todo: Todo): void;
-  (e: "move", todo: Todo, status: Status): void;
+  (e: "toggle-note-task", todo: Todo, index: number): void;
   (e: "start-edit", id: number): void;
   (e: "cancel-edit"): void;
   (e: "save", input: TodoInput): void;
@@ -32,8 +34,9 @@ let armTimer = 0;
 const draftTitle = ref("");
 const draftNote = ref("");
 const draftDue = ref("");
-const draftStatus = ref<Status>("todo");
+const draftDueOpen = ref(false);
 const titleInputEl = ref<HTMLInputElement | null>(null);
+const dueInputEl = ref<HTMLInputElement | null>(null);
 
 watch(
   () => props.editing,
@@ -42,7 +45,7 @@ watch(
     draftTitle.value = props.todo.title;
     draftNote.value = props.todo.note || "";
     draftDue.value = props.todo.dueDate || "";
-    draftStatus.value = props.todo.status;
+    draftDueOpen.value = Boolean(props.todo.dueDate);
     armedDelete.value = false;
     await nextTick();
     if (titleInputEl.value) {
@@ -61,7 +64,7 @@ onBeforeUnmount(() => {
 const isDone = computed(() => props.todo.status === "done");
 const noteText = computed(() => (props.todo.note || "").trim());
 const isLongNote = computed(
-  () => noteText.value.length > 105 || noteText.value.split("\n").length > 3,
+  () => noteText.value.length > 320 || noteText.value.split("\n").length > 7,
 );
 
 const dueInfo = computed(() => {
@@ -81,6 +84,24 @@ const dueInfo = computed(() => {
     tone: late ? ("overdue" as const) : isToday ? ("today" as const) : ("upcoming" as const),
   };
 });
+
+async function openDuePicker() {
+  draftDueOpen.value = true;
+  await nextTick();
+  if (dueInputEl.value) {
+    dueInputEl.value.focus();
+    try {
+      (dueInputEl.value as HTMLInputElement & { showPicker?: () => void }).showPicker?.();
+    } catch {
+      /* ignore unsupported */
+    }
+  }
+}
+
+function clearDue() {
+  draftDue.value = "";
+  draftDueOpen.value = false;
+}
 
 function handleDeleteClick() {
   if (!armedDelete.value) {
@@ -106,294 +127,238 @@ function submitEdit() {
     id: props.todo.id,
     title: cleanTitle,
     note: draftNote.value.trim(),
-    status: draftStatus.value,
+    status: props.todo.status === "done" ? "done" : "todo",
     dueDate: draftDue.value.trim() || null,
   });
 }
 
-function onEditKeydown(e: KeyboardEvent) {
+function onTitleKeydown(e: KeyboardEvent) {
   if (e.isComposing || e.keyCode === 229) return;
   if (e.key === "Escape") {
     e.preventDefault();
     emit("cancel-edit");
     return;
   }
-  if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+  if (e.key === "Enter") {
     e.preventDefault();
     submitEdit();
   }
 }
 
-function onCardPointerDown(e: PointerEvent) {
-  if (props.editing || props.ghost) return;
+function onPointerDown(e: PointerEvent) {
+  if (props.editing || props.ghost || isDone.value) return;
   emit("grab", e, props.todo, e.currentTarget as HTMLElement);
 }
 </script>
 
 <template>
   <article
-    class="todo-card"
+    class="nb-item"
     :class="{
+      expanded: editing,
+      done: isDone,
       ghost,
       dimmed,
-      done: isDone,
-      editing,
       fresh,
       'drop-before': dropIndicator === 'before',
       'drop-after': dropIndicator === 'after',
     }"
     :data-todo-id="todo.id"
-    @pointerdown="onCardPointerDown"
+    @pointerdown="onPointerDown"
   >
-    <form v-if="editing" class="edit-form" @submit.prevent="submitEdit" @keydown="onEditKeydown">
-      <label class="field">
-        <span>{{ t("todos.editTitle") }}</span>
-        <input
-          ref="titleInputEl"
-          v-model="draftTitle"
-          type="text"
-          name="edit-todo-title"
-          autocomplete="off"
-          class="input"
-          :placeholder="t('todos.editTitlePlaceholder')"
-        />
-      </label>
+    <button
+      type="button"
+      class="nb-check"
+      :class="{ on: isDone }"
+      :aria-label="isDone ? t('todos.markOpen') : t('todos.markDone')"
+      :aria-pressed="isDone"
+      :title="isDone ? t('todos.markOpen') : t('todos.markDone')"
+      @click.stop="$emit('toggle-done', todo)"
+    >
+      <Icon v-if="isDone" name="check" :size="10" />
+    </button>
 
-      <label class="field">
-        <span>{{ t("todos.editNote") }}</span>
-        <textarea
-          v-model="draftNote"
-          name="edit-todo-note"
-          autocomplete="off"
-          rows="3"
-          class="input edit-note"
-          :placeholder="t('todos.editNotePlaceholder')"
-        ></textarea>
-      </label>
+    <!-- 原位展开记事本编辑态 -->
+    <form v-if="editing" class="nb-edit" @submit.prevent="submitEdit">
+      <input
+        ref="titleInputEl"
+        v-model="draftTitle"
+        type="text"
+        name="edit-todo-title"
+        autocomplete="off"
+        class="nb-edit-title"
+        :placeholder="t('todos.editTitlePlaceholder')"
+        :aria-label="t('todos.editTitle')"
+        @keydown="onTitleKeydown"
+      />
 
-      <div class="edit-row2">
-        <label class="field">
-          <span>{{ t("todos.editDate") }}</span>
-          <div class="date-wrap">
+      <MarkdownField
+        v-model="draftNote"
+        name="edit-todo-note"
+        :rows="4"
+        :placeholder="t('todos.editNotePlaceholder')"
+        :aria-label="t('todos.editNote')"
+        @submit="submitEdit"
+        @escape="$emit('cancel-edit')"
+      />
+
+      <div class="nb-edit-foot">
+        <div class="nb-edit-left">
+          <div v-if="draftDueOpen || draftDue" class="date-pill">
             <input
+              ref="dueInputEl"
               v-model="draftDue"
               type="date"
               name="edit-todo-due"
-              class="input date-input"
+              :aria-label="t('todos.editDate')"
             />
             <button
-              v-if="draftDue"
               type="button"
-              class="btn icon ghost clear-date"
+              class="pill-x"
               :aria-label="t('todos.clearDate')"
               :title="t('todos.clearDate')"
-              @click="draftDue = ''"
+              @click="clearDue"
             >
-              <Icon name="close" :size="12" />
+              <Icon name="close" :size="10" />
             </button>
           </div>
-        </label>
-
-        <label class="field">
-          <span>{{ t("todos.editStatus") }}</span>
-          <select v-model="draftStatus" name="edit-todo-status" class="input">
-            <option value="todo">{{ t("todos.colTodo") }}</option>
-            <option value="doing">{{ t("todos.colDoing") }}</option>
-            <option value="done">{{ t("todos.colDone") }}</option>
-          </select>
-        </label>
-      </div>
-
-      <div class="edit-foot">
-        <button
-          type="button"
-          class="btn sm danger"
-          :class="{ armed: armedDelete }"
-          @click="handleDeleteClick"
-        >
-          {{ armedDelete ? t("common.deleteAgain") : t("common.delete") }}
-        </button>
-        <span class="spacer"></span>
-        <button type="button" class="btn sm" @click="$emit('cancel-edit')">
-          {{ t("common.cancel") }}
-        </button>
-        <button type="submit" class="btn sm primary">
-          {{ t("common.save") }}
-        </button>
-      </div>
-    </form>
-
-    <template v-else>
-      <div class="card-top">
-        <button
-          type="button"
-          class="todo-check"
-          :class="{ on: isDone }"
-          :aria-label="isDone ? t('todos.markOpen') : t('todos.markDone')"
-          :aria-pressed="isDone"
-          :title="isDone ? t('todos.markOpen') : t('todos.markDone')"
-          @click.stop="$emit('toggle-done', todo)"
-        >
-          <Icon v-if="isDone" name="check" :size="11" />
-        </button>
-
-        <div class="card-body">
-          <button
-            type="button"
-            class="title-btn"
-            :title="t('todos.edit')"
-            @click.stop="$emit('start-edit', todo.id)"
-          >
-            <span class="title">{{ todo.title }}</span>
-          </button>
-
-          <p v-if="noteText" class="note" :class="{ clamped: isLongNote && !noteExpanded }">
-            {{ noteText }}
-          </p>
-          <button
-            v-if="isLongNote"
-            type="button"
-            class="note-toggle"
-            @click.stop="noteExpanded = !noteExpanded"
-          >
-            {{ noteExpanded ? t("todos.collapseNote") : t("todos.expandNote") }}
-          </button>
-        </div>
-      </div>
-
-      <div class="card-foot">
-        <div class="meta">
-          <span
-            v-if="dueInfo"
-            class="due num"
-            :class="dueInfo.tone"
-            :title="todo.dueDate || ''"
-          >
-            <Icon name="calendar" :size="11" />
-            <span>{{ dueInfo.label }}</span>
-          </span>
-        </div>
-
-        <div class="acts">
-          <button
-            v-if="todo.status === 'todo'"
-            type="button"
-            class="step-btn"
-            :aria-label="t('todos.start')"
-            :title="t('todos.start')"
-            @click.stop="$emit('move', todo, 'doing')"
-          >
-            <span>{{ t("todos.start") }}</span>
-            <Icon name="arrow" :size="11" />
-          </button>
-
-          <template v-else-if="todo.status === 'doing'">
-            <button
-              type="button"
-              class="step-btn icon-only"
-              :aria-label="t('todos.backToTodo')"
-              :title="t('todos.backToTodo')"
-              @click.stop="$emit('move', todo, 'todo')"
-            >
-              <Icon name="arrowLeft" :size="11" />
-            </button>
-            <button
-              type="button"
-              class="step-btn finish"
-              :aria-label="t('todos.finish')"
-              :title="t('todos.finish')"
-              @click.stop="$emit('move', todo, 'done')"
-            >
-              <span>{{ t("todos.finish") }}</span>
-            </button>
-          </template>
-
           <button
             v-else
             type="button"
-            class="step-btn"
-            :aria-label="t('todos.restore')"
-            :title="t('todos.restore')"
-            @click.stop="$emit('move', todo, 'todo')"
+            class="date-add"
+            :aria-label="t('todos.composeDateAria')"
+            @click="openDuePicker"
           >
-            <Icon name="undo" :size="11" />
-            <span>{{ t("todos.restore") }}</span>
+            <Icon name="calendar" :size="11" />
+            <span>{{ t("todos.composeDate") }}</span>
           </button>
+          <span class="save-hint">{{ t("todos.saveShortcut") }}</span>
+        </div>
 
+        <div class="nb-edit-right">
           <button
             type="button"
-            class="icon-act"
-            :aria-label="t('todos.edit')"
-            :title="t('todos.edit')"
-            @click.stop="$emit('start-edit', todo.id)"
-          >
-            <Icon name="edit" :size="12" />
-          </button>
-
-          <button
-            type="button"
-            class="icon-act del"
+            class="btn sm danger ghost"
             :class="{ armed: armedDelete }"
-            :aria-label="armedDelete ? t('common.deleteAgain') : t('common.delete')"
-            :title="armedDelete ? t('common.deleteAgain') : t('common.delete')"
-            @click.stop="handleDeleteClick"
+            @click="handleDeleteClick"
           >
-            <Icon name="trash" :size="12" />
+            {{ armedDelete ? t("common.deleteAgain") : t("common.delete") }}
+          </button>
+          <button type="button" class="btn sm" @click="$emit('cancel-edit')">
+            {{ t("todos.collapse") }}
+          </button>
+          <button type="submit" class="btn sm primary">
+            {{ t("common.save") }}
           </button>
         </div>
       </div>
-    </template>
+    </form>
+
+    <!-- 纸面只读态 -->
+    <div v-else class="nb-body">
+      <div class="nb-row-top">
+        <button
+          type="button"
+          class="title-btn"
+          :title="t('todos.edit')"
+          @click.stop="$emit('start-edit', todo.id)"
+        >
+          <span class="nb-title">{{ todo.title }}</span>
+        </button>
+
+        <div class="nb-right">
+          <span
+            v-if="dueInfo"
+            class="nb-date num"
+            :class="dueInfo.tone"
+            :title="todo.dueDate || ''"
+          >
+            {{ dueInfo.label }}
+          </span>
+          <div class="row-acts">
+            <button
+              type="button"
+              class="row-act"
+              :aria-label="t('todos.edit')"
+              :title="t('todos.edit')"
+              @click.stop="$emit('start-edit', todo.id)"
+            >
+              <Icon name="edit" :size="12" />
+            </button>
+            <button
+              type="button"
+              class="row-act del"
+              :class="{ armed: armedDelete }"
+              :aria-label="armedDelete ? t('common.deleteAgain') : t('common.delete')"
+              :title="armedDelete ? t('common.deleteAgain') : t('common.delete')"
+              @click.stop="handleDeleteClick"
+            >
+              <Icon name="trash" :size="12" />
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div v-if="noteText" class="nb-note-wrap" :class="{ clamped: isLongNote && !noteExpanded }">
+        <MarkdownView
+          :content="noteText"
+          interactive
+          @toggle-task="$emit('toggle-note-task', todo, $event)"
+        />
+      </div>
+      <button
+        v-if="isLongNote"
+        type="button"
+        class="note-toggle"
+        @click.stop="noteExpanded = !noteExpanded"
+      >
+        {{ noteExpanded ? t("todos.collapseNote") : t("todos.expandNote") }}
+      </button>
+    </div>
   </article>
 </template>
 
 <style scoped>
-.todo-card {
+.nb-item {
   position: relative;
-  background: var(--surface);
-  border: 0.5px solid var(--line);
-  border-radius: 9px;
-  padding: 9px 10px 8px;
-  margin-bottom: 7px;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 11px 6px;
+  border-bottom: 1px solid var(--line);
+  transition: background-color 130ms ease, border-color 140ms ease, opacity 140ms ease;
+}
+
+.nb-item:not(.expanded):not(.done) {
   cursor: grab;
-  touch-action: none;
-  transition: border-color 140ms ease, background-color 140ms ease,
-    box-shadow 150ms cubic-bezier(0.22, 1, 0.36, 1),
-    transform 140ms cubic-bezier(0.22, 1, 0.36, 1), opacity 140ms ease;
+  touch-action: pan-y;
 }
 
-@media (hover: hover) and (pointer: fine) {
-  .todo-card:not(.editing):not(.ghost):hover {
-    border-color: var(--line-strong);
-    box-shadow: 0 3px 10px rgba(19, 25, 34, 0.06);
-    transform: translateY(-1px);
-  }
+.nb-item.done {
+  padding: 9px 6px;
 }
 
-.todo-card.ghost {
+.nb-item.ghost {
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: 9px;
+  padding: 10px 12px;
   box-shadow: var(--shadow-lift);
-  border-color: var(--line-strong);
   cursor: grabbing;
-  margin: 0;
-  width: 100%;
 }
 
-.todo-card.dimmed {
-  opacity: 0.32;
-  border-style: dashed;
+.nb-item.dimmed {
+  opacity: 0.3;
 }
 
-.todo-card.done {
-  background: color-mix(in srgb, var(--surface) 74%, var(--sunken));
+.nb-item.fresh {
+  animation: rowIn 200ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.todo-card.fresh {
-  animation: todoCardIn 200ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-@keyframes todoCardIn {
+@keyframes rowIn {
   from {
     opacity: 0;
-    transform: translateY(-5px) scale(0.985);
+    transform: translateY(-4px);
   }
   to {
     opacity: 1;
@@ -401,71 +366,63 @@ function onCardPointerDown(e: PointerEvent) {
   }
 }
 
-.todo-card.drop-before::before,
-.todo-card.drop-after::after {
+.nb-item.drop-before::before,
+.nb-item.drop-after::after {
   content: "";
   position: absolute;
-  left: 4px;
-  right: 4px;
+  left: 0;
+  right: 0;
   height: 2px;
   border-radius: 2px;
   background: var(--accent);
   pointer-events: none;
 }
 
-.todo-card.drop-before::before {
-  top: -5px;
+.nb-item.drop-before::before {
+  top: -1px;
 }
 
-.todo-card.drop-after::after {
-  bottom: -5px;
+.nb-item.drop-after::after {
+  bottom: -1px;
 }
 
-.card-top {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  min-width: 0;
-}
-
-.todo-check {
-  width: 17px;
-  height: 17px;
-  margin-top: 1px;
-  border-radius: 5px;
-  border: 1.4px solid var(--line-strong);
-  background: var(--surface);
-  color: #fff;
+.nb-check {
+  width: 18px;
+  height: 18px;
+  margin-top: 2px;
+  border-radius: 50%;
+  border: 1.5px solid var(--line-strong);
+  background: transparent;
+  color: var(--accent-fg);
   flex: none;
   display: grid;
   place-items: center;
-  cursor: pointer;
-  touch-action: manipulation;
   transition: background-color 140ms ease, border-color 140ms ease,
     transform 150ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.todo-check:hover {
+.nb-check:hover {
   border-color: var(--accent);
 }
 
-.todo-check:active {
-  transform: scale(0.92);
+.nb-check:active {
+  transform: scale(0.9);
   transition-duration: 0s;
 }
 
-.todo-check.on {
+.nb-check.on {
   background: var(--ok);
   border-color: var(--ok);
+  color: var(--ok-fg);
 }
 
-.todo-check.on :deep(svg) {
+.nb-check.on :deep(svg) {
   animation: checkPop 170ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 @keyframes checkPop {
   from {
-    transform: scale(0.6);
+    transform: scale(0.55);
     opacity: 0;
   }
   to {
@@ -474,62 +431,122 @@ function onCardPointerDown(e: PointerEvent) {
   }
 }
 
-.card-body {
+.nb-body {
   flex: 1;
   min-width: 0;
 }
 
+.nb-row-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
 .title-btn {
-  display: block;
-  width: 100%;
+  flex: 1;
+  min-width: 0;
   text-align: left;
-  cursor: pointer;
   border-radius: 4px;
 }
 
-.title {
+.nb-title {
   display: block;
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 500;
-  line-height: 1.45;
+  line-height: 1.48;
   color: var(--text);
   overflow-wrap: anywhere;
   word-break: break-word;
 }
 
-.todo-card.done .title {
+.nb-item.done .nb-title {
   color: var(--text-3);
   text-decoration: line-through;
 }
 
-.note {
-  margin: 4px 0 0;
-  font-size: 12px;
-  line-height: 1.5;
-  color: var(--text-2);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  word-break: break-word;
-  user-select: text;
+.nb-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  padding-top: 1px;
 }
 
-.todo-card.done .note {
+.nb-date {
+  font-size: 11.5px;
   color: var(--text-3);
+  white-space: nowrap;
 }
 
-.note.clamped {
-  display: -webkit-box;
-  -webkit-line-clamp: 3;
-  -webkit-box-orient: vertical;
+.nb-date.today {
+  color: var(--accent);
+  font-weight: 550;
+}
+
+.nb-date.overdue {
+  color: var(--danger);
+  font-weight: 550;
+}
+
+.row-acts {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  transition: opacity 120ms ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .row-acts {
+    opacity: 0;
+  }
+  .nb-item:hover .row-acts,
+  .nb-item:focus-within .row-acts {
+    opacity: 1;
+  }
+}
+
+.row-act {
+  width: 22px;
+  height: 22px;
+  border-radius: 5px;
+  display: grid;
+  place-items: center;
+  color: var(--text-3);
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.row-act:hover {
+  background: var(--sunken);
+  color: var(--text);
+}
+
+.row-act.del:hover,
+.row-act.del.armed {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.nb-note-wrap {
+  margin-top: 5px;
+}
+
+.nb-item.done .nb-note-wrap {
+  opacity: 0.72;
+}
+
+.nb-note-wrap.clamped {
+  max-height: 142px;
   overflow: hidden;
+  mask-image: linear-gradient(to bottom, #000 72%, transparent);
+  -webkit-mask-image: linear-gradient(to bottom, #000 72%, transparent);
 }
 
 .note-toggle {
-  margin-top: 3px;
-  font-size: 11px;
+  margin-top: 4px;
+  font-size: 11.5px;
   font-weight: 500;
   color: var(--accent);
-  cursor: pointer;
 }
 
 .note-toggle:hover {
@@ -537,134 +554,21 @@ function onCardPointerDown(e: PointerEvent) {
   text-underline-offset: 2px;
 }
 
-.card-foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  margin-top: 8px;
-  padding-left: 25px;
-  min-height: 22px;
-}
-
-.meta {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  min-width: 0;
-}
-
-.due {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  height: 20px;
-  padding: 0 6px;
-  border-radius: 5px;
-  font-size: 11px;
-  font-weight: 500;
-  background: var(--sunken);
-  color: var(--text-2);
-  white-space: nowrap;
-}
-
-.due.today {
-  background: var(--accent-soft);
-  color: var(--accent);
-}
-
-.due.overdue {
-  background: var(--danger-soft);
-  color: var(--danger);
-}
-
-.due.done {
-  background: var(--sunken);
-  color: var(--text-3);
-}
-
-.acts {
-  display: flex;
-  align-items: center;
-  gap: 3px;
-  margin-left: auto;
-  flex: none;
-}
-
-.step-btn {
-  height: 22px;
-  padding: 0 7px;
-  border-radius: 5px;
-  background: var(--sunken);
-  color: var(--text-2);
-  font-size: 11px;
-  font-weight: 500;
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  cursor: pointer;
-  touch-action: manipulation;
-  transition: background-color 120ms ease, color 120ms ease,
-    transform 140ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.step-btn.icon-only {
-  width: 22px;
-  padding: 0;
-  justify-content: center;
-}
-
-.step-btn:hover {
-  background: var(--accent-soft);
-  color: var(--accent);
-}
-
-.step-btn.finish:hover {
-  background: var(--ok-soft);
-  color: var(--ok);
-}
-
-.step-btn:active {
-  transform: scale(0.96);
-  transition-duration: 0s;
-}
-
-.icon-act {
-  width: 22px;
-  height: 22px;
-  border-radius: 5px;
-  display: grid;
-  place-items: center;
-  color: var(--text-2);
-  cursor: pointer;
-  touch-action: manipulation;
-  transition: background-color 120ms ease, color 120ms ease;
-}
-
-.icon-act:hover {
-  background: var(--sunken);
-  color: var(--text);
-}
-
-.icon-act.del:hover,
-.icon-act.del.armed {
-  background: var(--danger-soft);
-  color: var(--danger);
-}
-
-/* 行内编辑态 */
-.todo-card.editing {
+/* 原位展开记事本编辑态 */
+.nb-item.expanded {
   cursor: default;
-  touch-action: auto;
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 13%, transparent),
-    0 6px 16px rgba(19, 25, 34, 0.08);
-  animation: editReveal 160ms cubic-bezier(0.22, 1, 0.36, 1);
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  padding: 13px 14px 11px;
+  margin: 8px -10px;
+  box-shadow: 0 4px 18px rgba(15, 23, 42, 0.06);
+  animation: expandIn 160ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-@keyframes editReveal {
+@keyframes expandIn {
   from {
-    opacity: 0.7;
+    opacity: 0.75;
     transform: translateY(-2px);
   }
   to {
@@ -673,70 +577,108 @@ function onCardPointerDown(e: PointerEvent) {
   }
 }
 
-.edit-form {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  min-width: 0;
-}
-
-.field > span {
-  font-size: 11px;
-  color: var(--text-2);
-}
-
-.edit-note {
-  resize: vertical;
-  min-height: 62px;
-  font-size: 12.5px;
-}
-
-.edit-row2 {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 7px;
-}
-
-.date-wrap {
-  display: flex;
-  align-items: center;
-  gap: 3px;
-  min-width: 0;
-}
-
-.date-input {
+.nb-edit {
   flex: 1;
   min-width: 0;
-  font-size: 12px;
-  padding: 0 7px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
 }
 
-.clear-date {
-  width: 24px;
-  height: 24px;
-  flex: none;
+.nb-edit-title {
+  width: 100%;
+  border: none;
+  outline: none;
+  background: transparent;
+  font-size: 14.5px;
+  font-weight: 600;
+  line-height: 1.45;
+  color: var(--text);
+  padding: 0;
 }
 
-.edit-foot {
+.nb-edit-title::placeholder {
+  color: var(--text-3);
+  font-weight: 400;
+}
+
+.nb-edit-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+  flex-wrap: wrap;
+}
+
+.nb-edit-left,
+.nb-edit-right {
   display: flex;
   align-items: center;
   gap: 6px;
-  padding-top: 2px;
 }
 
-.spacer {
-  flex: 1;
+.date-add {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 25px;
+  padding: 0 8px;
+  border-radius: 6px;
+  background: var(--sunken);
+  color: var(--text-2);
+  font-size: 11.5px;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.date-add:hover {
+  background: var(--sunken-2);
+  color: var(--text);
+}
+
+.date-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 25px;
+  padding: 0 4px 0 8px;
+  border-radius: 6px;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-line);
+  color: var(--accent);
+}
+
+.date-pill input[type="date"] {
+  border: none;
+  background: transparent;
+  outline: none;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent);
+}
+
+.pill-x {
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  display: grid;
+  place-items: center;
+  color: var(--accent);
+}
+
+.pill-x:hover {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+
+.save-hint {
+  font-size: 11px;
+  color: var(--text-3);
 }
 
 .btn.sm {
   height: 26px;
-  padding: 0 9px;
+  padding: 0 10px;
   font-size: 12px;
 }
 
